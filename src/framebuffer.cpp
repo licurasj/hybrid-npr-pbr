@@ -99,3 +99,100 @@ void deleteHdrTarget(HdrTarget& target) {
   glDeleteRenderbuffers(1, &target.depthBuffer);
   target = HdrTarget();
 }
+
+
+// Make the depth texture of the shadow map and a framebuffer that draws only into it
+bool createShadowMap(ShadowMap& shadowMap, int size) {
+  shadowMap.size = size;
+
+  // OpenGL keeps an error until it is asked for it, so older ones are cleared first
+  while (glGetError() != GL_NO_ERROR) {
+  }
+
+  // Without a texture name the settings below would change the default texture, so stop here
+  glGenTextures(1, &shadowMap.depthTexture);
+  if (shadowMap.depthTexture == 0) {
+    std::printf("Could not make the texture of the shadow map\n");
+    return false;
+  }
+  glBindTexture(GL_TEXTURE_2D, shadowMap.depthTexture);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+
+  // A texture too big for the graphics card's memory gives an error instead of a texture
+  bool ok = true;
+  if (glGetError() == GL_OUT_OF_MEMORY) {
+    std::printf("Not enough graphics memory for a %d x %d shadow map\n", size, size);
+    ok = false;
+  }
+
+  // Linear filtering with the depth compare on: the card compares nearby texels and mixes the
+  // results (how is up to the driver, in practice the four nearest ones), so a read near a shadow
+  // edge gives a value between 0 and 1 instead of a hard step.
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+  // Outside the map the border depth 1 is read, the far side of the box, so everything there is lit
+  float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+  glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, white);
+
+  // A read compares the depth it is given with the stored depth: 1 when it is nearer or equal
+  // (lit), 0 when it is farther (something is in front of it)
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+  glBindTexture(GL_TEXTURE_2D, 0);
+
+  // The framebuffer the shadow pass draws into
+  glGenFramebuffers(1, &shadowMap.framebuffer);
+  glBindFramebuffer(GL_FRAMEBUFFER, shadowMap.framebuffer);
+
+  // If the framebuffer could not be made, the window's own framebuffer (number 0)
+  // would still be bound here, and the calls below would change the window's settings instead.
+  // So check that our framebuffer is really the bound one before going on.
+  GLint bound = 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+  if (shadowMap.framebuffer == 0 || bound != (GLint)shadowMap.framebuffer) {
+    std::printf("Could not make the framebuffer of the %d x %d shadow map\n", size, size);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return false;
+  }
+
+  // Only depth is drawn, so there is no color buffer to draw into or read from
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowMap.depthTexture, 0);
+  glDrawBuffer(GL_NONE);
+  glReadBuffer(GL_NONE);
+  if (!checkFramebuffer("shadow map")) {
+    ok = false;
+  }
+
+  // Back to drawing into the window
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  return ok;
+}
+
+
+// Make the shadow map again when the map size in the panel changed
+// The new map is made first and the old one is freed only once the new one works, so a size the
+// graphics card cannot give leaves the old map in use.
+bool resizeShadowMap(ShadowMap& shadowMap, int size) {
+  if (size == shadowMap.size) {
+    return true;
+  }
+  ShadowMap newMap;
+  if (!createShadowMap(newMap, size)) {
+    deleteShadowMap(newMap);
+    return false;
+  }
+  deleteShadowMap(shadowMap);
+  shadowMap = newMap;
+  return true;
+}
+
+
+// Free everything, deleting 0 is allowed and does nothing
+void deleteShadowMap(ShadowMap& shadowMap) {
+  glDeleteFramebuffers(1, &shadowMap.framebuffer);
+  glDeleteTextures(1, &shadowMap.depthTexture);
+  shadowMap = ShadowMap();
+}

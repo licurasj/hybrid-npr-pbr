@@ -33,3 +33,25 @@ bool resizeHdrTarget(HdrTarget& target, int width, int height);
 
 // Free the texture and the buffers
 void deleteHdrTarget(HdrTarget& target);
+
+
+// The shadow map: a depth image of the scene seen from the light
+// Each texel keeps how far the nearest surface is from the light, from 0 (near side of the light's
+// box) to 1 (far side). The lighting pass reads it with the depth compare turned on, so a read
+// gives back 1 where a point is lit and 0 where something closer to the light hides it.
+struct ShadowMap {
+  GLuint framebuffer = 0;
+  GLuint depthTexture = 0;  // DEPTH_COMPONENT24, size x size
+  int size = 0;
+};
+
+// Make the depth texture and its framebuffer, size x size texels
+// Prints what is wrong and returns false if OpenGL cannot use them.
+bool createShadowMap(ShadowMap& shadowMap, int size);
+
+// Make the shadow map again if the size changed, otherwise do nothing
+// Returns false like createShadowMap.
+bool resizeShadowMap(ShadowMap& shadowMap, int size);
+
+// Free the texture and the framebuffer
+void deleteShadowMap(ShadowMap& shadowMap);

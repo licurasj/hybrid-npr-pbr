@@ -16,6 +16,10 @@ const int BACKGROUND_PLAIN = 2;
 const int METHOD_SIMPLE = 0;
 const int METHOD_PREFILTERED = 1;
 
+// Entries of the shadow map size menu, the side of the square depth image in texels
+const int SHADOW_MAP_SIZE_COUNT = 3;
+const int SHADOW_MAP_SIZES[SHADOW_MAP_SIZE_COUNT] = { 1024, 2048, 4096 };
+
 // Number of blend sliders: shadow, diffuse, specular, ambient and reflections
 const int WEIGHT_COUNT = 5;
 
@@ -45,6 +49,19 @@ struct Settings {
   // The normal lit picture always gets them.
   bool debugViewToneMapping = true;
 
+  // Shadow of the light
+  // Whether the light casts shadows at all, off lights everything as if nothing were in the way
+  bool shadowsOn = true;
+  // Distance between the shadow map reads that are averaged for the soft edge, in shadow map texels
+  // 0 reads one place only (still a little soft from the linear filter), 2 gives the widest edge.
+  float shadowSoftness = 1.0f;
+  // Extra margin, in shadow map texels, on top of the soft edge's width: each point is moved out
+  // along its normal by Bias plus Softness texels before it is looked up. It keeps a lit surface
+  // from shadowing itself in small spots.
+  float shadowBias = 1.0f;
+  // Size of the shadow map, an entry of SHADOW_MAP_SIZES (0 is 1024, 1 is 2048, 2 is 4096)
+  int shadowMapSizeChoice = 1;
+
   // Flat ambient color used by the stylized ambient
   glm::vec3 ambientColor = glm::vec3(0.2f, 0.2f, 0.2f);
 
@@ -65,6 +82,10 @@ struct Settings {
   // Which entry of the model menu is shown, see MODEL_SPHERE and MODEL_SPHERE_GRID below
   // The model files come after those two.
   int modelChoice = 0;
+
+  // Whether the edges of cut-out parts (leaves, hair cards, labels with holes) are smoothed
+  // using the samples of each pixel, instead of a hard stair-stepped cut
+  bool smoothCutoutEdges = true;
 
   // Material of the sphere, a loaded model uses the values from its file
   glm::vec3 baseColor = glm::vec3(0.8f, 0.3f, 0.2f);
@@ -102,5 +123,7 @@ struct Settings {
 
   // Floor grid and the axis indicator in the corner of each view
   bool showGrid = true;
+  // Gray ground plane just under the grid, which catches the shadow
+  bool showGround = true;
   bool showAxes = true;
 };

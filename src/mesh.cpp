@@ -11,7 +11,7 @@
 // Make a sphere with the given number of rows and columns
 // Rows go from the top pole to the bottom pole and columns go around the middle.
 Mesh createSphere(int stacks, int slices, glm::vec3 center, float radius) {
-  // Each vertex is position, normal, texture coordinate, tangent and second texture coordinate
+  // Each vertex is position, normal, texture coordinate, tangent, second texture coordinate and color
   std::vector<float> vertices;
   for (int i = 0; i <= stacks; i++) {
     float theta = glm::pi<float>() * i / stacks;
@@ -39,6 +39,11 @@ Mesh createSphere(int stacks, int slices, glm::vec3 center, float radius) {
       // The second texture coordinate is a copy of the first one
       vertices.push_back((float)j / slices);
       vertices.push_back((float)i / stacks);
+
+      // White, so the base color stays as it is
+      for (int k = 0; k < 4; k++) {
+        vertices.push_back(1.0f);
+      }
     }
   }
 
@@ -62,6 +67,37 @@ Mesh createSphere(int stacks, int slices, glm::vec3 center, float radius) {
 }
 
 
+// Make a flat square facing up, used for the ground
+Mesh createPlane(float halfSize, float height) {
+  // The four corners, each with its X and Z and its texture coordinate
+  float corners[4][4] = {
+    { -halfSize, -halfSize, 0.0f, 0.0f },
+    { -halfSize, halfSize, 0.0f, 1.0f },
+    { halfSize, halfSize, 1.0f, 1.0f },
+    { halfSize, -halfSize, 1.0f, 0.0f },
+  };
+
+  std::vector<float> vertices;
+  for (int i = 0; i < 4; i++) {
+    float values[FLOATS_PER_VERTEX] = {
+      corners[i][0], height, corners[i][1],  // position
+      0.0f, 1.0f, 0.0f,                      // normal, straight up
+      corners[i][2], corners[i][3],          // texture coordinate
+      1.0f, 0.0f, 0.0f, 1.0f,                // tangent along X, the way U grows
+      corners[i][2], corners[i][3],          // second texture coordinate, a copy of the first
+      1.0f, 1.0f, 1.0f, 1.0f,                // color, white
+    };
+    for (int k = 0; k < FLOATS_PER_VERTEX; k++) {
+      vertices.push_back(values[k]);
+    }
+  }
+
+  // Two triangles, counterclockwise as seen from above
+  std::vector<unsigned int> indices = { 0, 1, 2, 0, 2, 3 };
+  return createMesh(vertices, indices);
+}
+
+
 // Upload vertices and triangle indices to the GPU
 Mesh createMesh(const std::vector<float>& vertices, const std::vector<unsigned int>& indices) {
   Mesh mesh;
@@ -77,8 +113,8 @@ Mesh createMesh(const std::vector<float>& vertices, const std::vector<unsigned i
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(), GL_STATIC_DRAW);
 
-  // Attribute 0 is the position, 1 the normal, 2 the texture coordinate, 3 the tangent
-  // and 4 the second texture coordinate
+  // Attribute 0 is the position, 1 the normal, 2 the texture coordinate, 3 the tangent,
+  // 4 the second texture coordinate and 5 the color
   GLsizei stride = FLOATS_PER_VERTEX * sizeof(float);
   glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
   glEnableVertexAttribArray(0);
@@ -90,6 +126,8 @@ Mesh createMesh(const std::vector<float>& vertices, const std::vector<unsigned i
   glEnableVertexAttribArray(3);
   glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, stride, (void*)(12 * sizeof(float)));
   glEnableVertexAttribArray(4);
+  glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, stride, (void*)(14 * sizeof(float)));
+  glEnableVertexAttribArray(5);
 
   glBindVertexArray(0);
   return mesh;

@@ -328,11 +328,11 @@ static void sliderWithBox(const char* label, float* value, float defaultValue, f
 // These use the same tests as the reset arrows after each control.
 static bool viewChanged(const Settings& s, const Settings& d) {
   return s.viewMode != d.viewMode || s.debugView != d.debugView || s.showGrid != d.showGrid ||
-         s.showAxes != d.showAxes;
+         s.showGround != d.showGround || s.showAxes != d.showAxes;
 }
 
 static bool modelChanged(const Settings& s, const Settings& d) {
-  return s.modelChoice != d.modelChoice;
+  return s.modelChoice != d.modelChoice || s.smoothCutoutEdges != d.smoothCutoutEdges;
 }
 
 // The camera has no number boxes, so any move of at least a hundredth counts
@@ -349,6 +349,13 @@ static bool lightChanged(const Settings& s, const Settings& d) {
          sliderChanged(s.lightPitch, d.lightPitch, ANGLE_FORMAT) ||
          sliderChanged(s.lightIntensity, d.lightIntensity, VALUE_FORMAT) ||
          colorChanged(s.ambientColor, d.ambientColor);
+}
+
+static bool shadowChanged(const Settings& s, const Settings& d) {
+  return s.shadowsOn != d.shadowsOn ||
+         sliderChanged(s.shadowSoftness, d.shadowSoftness, VALUE_FORMAT) ||
+         sliderChanged(s.shadowBias, d.shadowBias, VALUE_FORMAT) ||
+         s.shadowMapSizeChoice != d.shadowMapSizeChoice;
 }
 
 // The default of the debug view tick depends on the debug view, the same as when a view is
@@ -395,7 +402,13 @@ static void resetView(Settings& s, const Settings& d) {
   s.debugView = d.debugView;
   s.debugViewToneMapping = debugViewWantsToneMapping(d.debugView);
   s.showGrid = d.showGrid;
+  s.showGround = d.showGround;
   s.showAxes = d.showAxes;
+}
+
+static void resetModel(Settings& s, const Settings& d) {
+  s.modelChoice = d.modelChoice;
+  s.smoothCutoutEdges = d.smoothCutoutEdges;
 }
 
 static void resetLight(Settings& s, const Settings& d) {
@@ -403,6 +416,13 @@ static void resetLight(Settings& s, const Settings& d) {
   s.lightPitch = d.lightPitch;
   s.lightIntensity = d.lightIntensity;
   s.ambientColor = d.ambientColor;
+}
+
+static void resetShadow(Settings& s, const Settings& d) {
+  s.shadowsOn = d.shadowsOn;
+  s.shadowSoftness = d.shadowSoftness;
+  s.shadowBias = d.shadowBias;
+  s.shadowMapSizeChoice = d.shadowMapSizeChoice;
 }
 
 static void resetToneMapping(Settings& s, const Settings& d) {
@@ -487,6 +507,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   // The text is lined up with a button even when there is none, so the row keeps its height.
   bool anythingChanged = viewChanged(settings, defaults) || modelChanged(settings, defaults) ||
                          cameraChanged(camera) || lightChanged(settings, defaults) ||
+                         shadowChanged(settings, defaults) ||
                          environmentChanged(settings, defaults) ||
                          toneMappingChanged(settings, defaults) ||
                          materialChanged(settings, defaults) || nprChanged(settings, defaults) ||
@@ -501,9 +522,10 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttonWidth);
     if (ImGui::Button(resetAllText)) {
       resetView(settings, defaults);
-      settings.modelChoice = defaults.modelChoice;
+      resetModel(settings, defaults);
       camera = Camera();
       resetLight(settings, defaults);
+      resetShadow(settings, defaults);
       resetEnvironment(settings, defaults);
       resetToneMapping(settings, defaults);
       resetMaterial(settings, defaults);
@@ -540,9 +562,13 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
       settings.debugViewToneMapping = debugViewWantsToneMapping(settings.debugView);
     }
 
-    // Floor grid under the model and the small axes in the corner of each view
+    // Floor grid under the model, the gray ground under the grid that catches the shadow,
+    // and the small axes in the corner of each view
     ImGui::Checkbox("Show grid", &settings.showGrid);
     resetArrow("Show grid", &settings.showGrid, defaults.showGrid);
+    ImGui::Checkbox("Show ground", &settings.showGround);
+    ImGui::SetItemTooltip("Gray floor under the grid, which catches the shadow");
+    resetArrow("Show ground", &settings.showGround, defaults.showGround);
     ImGui::Checkbox("Show axes", &settings.showAxes);
     resetArrow("Show axes", &settings.showAxes, defaults.showAxes);
   }
@@ -551,7 +577,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   // Picking an entry only changes the choice, and the main loop then loads the file.
   open = sectionHeader("Model", modelChanged(settings, defaults), &reset);
   if (reset) {
-    settings.modelChoice = defaults.modelChoice;
+    resetModel(settings, defaults);
   }
   if (open) {
     const char* shownName = modelNames[settings.modelChoice].c_str();
@@ -567,6 +593,10 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
       ImGui::EndCombo();
     }
     resetArrow("Model", &settings.modelChoice, defaults.modelChoice);
+
+    ImGui::Checkbox("Smooth cut-out edges", &settings.smoothCutoutEdges);
+    ImGui::SetItemTooltip("Soften the edges of cut-out parts such as leaves, instead of a hard cut");
+    resetArrow("Smooth cut-out edges", &settings.smoothCutoutEdges, defaults.smoothCutoutEdges);
 
     // A model that could not be loaded leaves a message in red
     if (!modelMessage.empty()) {
@@ -598,6 +628,28 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                   VALUE_FORMAT);
     colorBox("Ambient color", &settings.ambientColor);
     resetArrow("Ambient color", &settings.ambientColor, defaults.ambientColor);
+  }
+
+  // Shadow of the light, from a depth image of the model drawn from the light (the shadow map)
+  open = sectionHeader("Shadows", shadowChanged(settings, defaults), &reset);
+  if (reset) {
+    resetShadow(settings, defaults);
+  }
+  if (open) {
+    ImGui::Checkbox("Shadows on", &settings.shadowsOn);
+    ImGui::SetItemTooltip("Off lights everything as if nothing were in the way of the light");
+    resetArrow("Shadows on", &settings.shadowsOn, defaults.shadowsOn);
+    sliderWithBox("Softness", &settings.shadowSoftness, defaults.shadowSoftness, 0.0f, 2.0f, VALUE_FORMAT,
+                  "Width of the soft shadow edge, in shadow map texels between the reads");
+    sliderWithBox("Bias", &settings.shadowBias, defaults.shadowBias, 0.0f, 4.0f, VALUE_FORMAT,
+                  "Extra margin on top of the soft edge, in shadow map texels: each point is moved\n"
+                  "out along its normal by Bias plus Softness before the shadow lookup.\n"
+                  "Too little shows dark specks, too much detaches the shadow");
+
+    // The order matches SHADOW_MAP_SIZES in settings.h
+    ImGui::Combo("Map size", &settings.shadowMapSizeChoice, "1024\0" "2048\0" "4096\0");
+    ImGui::SetItemTooltip("Texels along each side of the shadow map. Bigger is sharper and slower");
+    resetArrow("Map size", &settings.shadowMapSizeChoice, defaults.shadowMapSizeChoice);
   }
 
   // The environment image lights the PBR side from all around and is shown behind the model

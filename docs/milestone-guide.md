@@ -4,9 +4,9 @@ A cheat sheet for each part of the project: what gets built, in which files, rou
 formulas and library calls you'll want. The parts are in the same order as in the work plan
 (`work-plan.md`). For how everything fits together, see `architecture.md`.
 
-Treat it as a starting point, not as instructions. If you find a simpler way, go for it. None of
-this has been compiled yet, so please double-check library function names against their docs the
-first time you use one. The formulas are the standard ones (sources at the end), and our own
+Treat it as a starting point, not as instructions. If you find a simpler way, go for it. The
+parts that are already built describe the code as it is; for the parts still ahead, please
+double-check library function names against their docs the first time you use one. The formulas are the standard ones (sources at the end), and our own
 function and uniform names are only suggestions.
 
 Symbols used in formulas:
@@ -87,7 +87,8 @@ moves the light. `R` reloads the shaders.
    - Two triangles per grid cell in an index list.
    - Upload: `glGenVertexArrays`, `glBindVertexArray`, `glGenBuffers`, `glBindBuffer`,
      `glBufferData`, then `glVertexAttribPointer` and `glEnableVertexAttribArray` for
-     attributes 0 position, 1 normal, 2 UV.
+     attributes 0 position, 1 normal, 2 UV. (Later parts add 3 tangent, 4 second UV and
+     5 vertex color.)
    - Draw: `glBindVertexArray`, `glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, 0)`.
 3. `camera` module. Store `yaw`, `pitch`, `distance`, `target`.
    - `eye = target + distance * (cos(pitch) sin(yaw), sin(pitch), cos(pitch) cos(yaw))`
@@ -326,8 +327,6 @@ includes Assimp headers; the rest of the program sees the plain `Model` struct.
    - `aiProcess_GenSmoothNormals`: makes normals if the file has none.
    - `aiProcess_JoinIdenticalVertices`: shares vertices, so the index buffer is actually used.
    - `aiProcess_CalcTangentSpace`: tangents from the texture coordinates.
-   - `aiProcess_PreTransformVertices`: applies the node transforms to the vertex positions, so
-     every mesh already sits where the file puts it and one model matrix draws them all.
    - `aiProcess_FlipUVs`: this one is easy to get wrong. Assimp's glTF importer turns V around
      (`v = 1 - v`) so that V counts from the bottom, like most other formats. FlipUVs turns it
      back, so we get glTF's own UVs, which count from the top of the image.
@@ -346,9 +345,27 @@ includes Assimp headers; the rest of the program sees the plain `Model` struct.
    - `mFaces[f].mIndices`, three per face after Triangulate. Faces with fewer corners are points
      or lines, so we skip them, and a mesh with no triangles at all is left out.
    - `mMaterialIndex` says which `scene->mMaterials[...]` the mesh uses.
-   - Our vertex has 14 floats: position, normal, UV, a tangent as `vec4`, and the second UV
-     (attributes 0 to 4). The tangent's fourth number is +1 or -1 and says on which side the
-     bitangent is, the way glTF stores tangents: `dot(cross(normal, tangent), bitangent) < 0 ? -1 : 1`.
+   - Vertex color: `mColors[0]` when `HasVertexColors(0)`, white otherwise. It multiplies the
+     base color and its alpha (glTF `COLOR_0`). glTF stores it with alpha (`VEC4`) or without
+     (`VEC3`), but Assimp gives a color without alpha an alpha of 0 and does not say which kind
+     it was. So for glTF files `readGltfColorAlpha` reads the file's JSON text (with the RapidJSON
+     headers that come with Assimp) and looks up the type of each primitive's `COLOR_0`; Assimp
+     makes one mesh per primitive in the same order. Colors without alpha get alpha 1, and a
+     real alpha of 0 stays 0. If the list cannot be read, every glTF color gets alpha 1.
+   - Node transforms (`readNode` in `model.cpp`): the meshes hang on a tree of nodes, each with a
+     transform relative to its parent (`mTransformation`, stored row by row, so it is transposed
+     for glm). Walking the tree from `scene->mRootNode` gives each node's full transform `M`.
+     Positions are multiplied by `M`, normals by `transpose(inverse(mat3(M)))` and normalized,
+     tangents by `mat3(M)`. When `determinant(mat3(M)) < 0` the node is mirrored, and each
+     triangle's corners are listed the other way round so its front stays counterclockwise, as
+     glTF asks. A mesh used by two nodes is read once for each. A node scaled to zero along an
+     axis has no inverse; there the normal comes out as not a number, and the file's own normal
+     is kept instead.
+   - Not covered: skinned meshes (meshes moved by bones). glTF places those by their joints and
+     ignores the node transform, which this walk does not do. None of our models has bones.
+   - Our vertex has 18 floats: position, normal, UV, a tangent as `vec4`, the second UV and the
+     vertex color as `vec4` (attributes 0 to 5). The tangent's fourth number is +1 or -1 and says
+     on which side the bitangent is, the way glTF stores tangents: `dot(cross(normal, tangent), bitangent) < 0 ? -1 : 1`.
    - glTF lets each texture pick a UV set. The viewer keeps sets 0 and 1; a texture that asks
      for a higher set prints a warning and uses set 0. When a mesh has only one set, copy it into
      the second one, so the shader can always read both. The sphere does the same.
@@ -652,37 +669,217 @@ only (the roughness debug view still shows the value as stored):
 
 ## Shadow map (Both)
 
-**What gets done.** A depth image drawn from the light, and a shared function that turns it into
-`visibility` from 0 (in shadow) to 1 (lit). A ground plane to catch the shadow.
+**What gets done.** Two things, cut-outs first because the shadow needs them:
 
-**Files.** `src/framebuffer.cpp`, `shaders/shadow_depth.vert`, `shaders/shadow_depth.frag`,
-`shaders/common.glsl`, `shaders/mesh.vert`, `src/renderer.cpp`, `src/mesh.cpp` (plane).
+- Cut-out materials: parts whose glTF material says alpha mode Mask (leaves, hair cards, lashes,
+  labels with holes) show holes where their texture is transparent, and single-sided parts are
+  no longer drawn from behind.
+- The shadow: a depth image drawn from the light, and a shared function that turns it into
+  `visibility` from 0 (in shadow) to 1 (lit). The model shadows itself and a gray ground plane,
+  and cut-out parts cast shadows with the same holes.
+
+**Files.** `shaders/hybrid_main.glsl` (cut-out, back-face normal, shadow lookup call),
+`shaders/common.glsl` (uniforms and `shadowVisibility`), `shaders/shadow_depth.vert` and
+`shaders/shadow_depth.frag` (new), `src/framebuffer.h/.cpp` (`ShadowMap`), `src/renderer.h/.cpp`
+(light matrix, shadow pass, culling, drawing the ground), `src/mesh.h/.cpp` (`createPlane`),
+`src/main.cpp` (ground model, frame order, shader reload), `src/settings.h`, `src/ui.cpp`,
+`assets/models/` and `assets/CREDITS.md` (two test models).
+
+### Cut-out materials
+
+A few words first. *Alpha* is the fourth number of a color, used here as "how solid": 1 solid,
+0 see-through. *Multisampling* keeps 4 samples per pixel in our HDR target, so a pixel on an edge
+can be partly model and partly background. *Alpha-to-coverage* is an OpenGL switch that turns
+the shader's alpha output into how many of those 4 samples the pixel covers. *Culling* means the
+graphics card skips triangles that face away from the camera.
 
 **How.**
 
-1. Depth target:
-   - `glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, 2048, 2048, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL)`
-   - Filters `GL_NEAREST`. Wrap `GL_CLAMP_TO_BORDER` with
-     `glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, white)`, so anything outside the
-     map counts as lit.
+1. The glTF rule for Mask: `alpha = base color texture alpha * base color factor alpha * vertex
+   color alpha` (the same UV set and texture as the base color). Below the material's cutoff (`alphaCutoff`, 0.5 when the
+   file gives none) the pixel is not drawn at all, so it writes no color and no depth: `discard`.
+   The `Material` struct already had `alphaMode`, `alphaCutoff` and `doubleSided` from glTF
+   loading; the renderer now sends `uBaseColorAlpha`, `uAlphaMask`, `uAlphaCutoff` and
+   `uSmoothCutoutEdges` for each part.
+2. Smooth edges ("Smooth cut-out edges" tick). A plain discard gives hard stair steps along the
+   cut. With the tick on, the shader works out how much of the pixel is covered:
+   - `coverage = (alpha - cutoff) / fwidth(alpha) + 0.5`, so the pixel is half covered exactly
+     at the cutoff and the edge goes from empty to full over about one pixel
+   - where alpha does not change at all (`fwidth(alpha) < 1e-4`) there is no edge, so coverage is
+     simply 1 at or above the cutoff and 0 below it; otherwise a flat area right at the cutoff
+     would be half covered all over. The other side of this: a real but very slow alpha change
+     (less than 1e-4 from one pixel to the next) also gets the plain hard cut.
+   - `discard` only where `coverage <= 0`, and only at the end of `main`, after every texture
+     read; at the end `fragColor.a = clamp(coverage, 0, 1)`
+   - `fwidth` and texture reads with mipmaps compare with the neighbouring pixels (a texture
+     read picks its mip level that way), so they all come before the `discard`, and outside any
+     `if` whose answer can differ between neighbouring pixels (an `if` on a uniform is fine, as
+     in the shadow lookup); GLSL leaves them undefined once a neighbour has been discarded
+   - the renderer turns on `GL_SAMPLE_ALPHA_TO_COVERAGE` and `GL_SAMPLE_ALPHA_TO_ONE` around that
+     part's draw and turns both off right after it.
+
+   Why alpha-to-one: the tone mapping pass reads each sample's alpha as the mark for "scene" (1)
+   or "background, grid, axes" (0), and treats a sample below 0.5 as background. Without
+   alpha-to-one the coverage numbers would end up in the samples as alpha, and the edge of a leaf
+   would partly get the background's treatment. Alpha-to-one stores 1 in every covered sample, so
+   the mark stays right. With the tick off, the discard is exactly `alpha < cutoff`.
+3. Blend materials (real see-through ones, such as glass) are still drawn solid, like Opaque
+   ones. That is the Transparency extra in the work plan.
+4. Culling, also from the glTF rules: a single-sided material gets `glEnable(GL_CULL_FACE)`, so
+   its back faces are skipped; a double-sided one gets `glDisable(GL_CULL_FACE)`. `glCullFace` and
+   `glFrontFace` stay at their defaults (`GL_BACK`, `GL_CCW`), which match glTF's front faces.
+   Culling is turned off again after the model, so the sky cube, grid, axes and the other passes
+   never draw with it.
+5. Normal flip for double-sided parts: seen from behind, the normal still points the other way,
+   so the back of a leaf facing the light would read dark. In `hybrid_main.glsl`:
+   `if (!gl_FrontFacing) N = -N;`.
+6. Test models: `GlassVaseFlowers.glb` (leaves and petals are cut-outs; the glass is Blend, so it
+   shows solid gray) and `AlphaBlendModeTest.glb` (boxes with cutoffs 0.25, 0.5 and 0.75 next to
+   Blend and Opaque ones), both from the Khronos glTF Sample Assets, with their lines in
+   `CREDITS.md`.
+
+### The shadow
+
+A few words first. *Shadow acne* is a pattern of dark specks or rings on a lit surface that
+shadows itself, because the map stores one depth per texel and in steps. *Peter panning* is the
+opposite mistake: with too much bias the shadow comes loose from the object, so it seems to
+float. A *texel* is one pixel of a texture, here of the shadow map.
+
+**How.**
+
+1. Depth target (`createShadowMap` in `framebuffer.cpp`, a `ShadowMap` with `framebuffer`,
+   `depthTexture` and `size`):
+   - `glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr)`
+   - Filters `GL_LINEAR` for min and mag, together with `GL_TEXTURE_COMPARE_MODE` set to
+     `GL_COMPARE_REF_TO_TEXTURE` and `GL_TEXTURE_COMPARE_FUNC` set to `GL_LEQUAL`. With the
+     compare on, a read does the depth test itself and gives back 1 (lit) or 0. With the linear
+     filter, how the results of nearby texels are mixed is up to the driver (in practice the four
+     nearest ones, like normal linear filtering), so one read is already soft at an edge.
+   - Wrap `GL_CLAMP_TO_BORDER` with border color 1, 1, 1, 1 (`GL_TEXTURE_BORDER_COLOR`): outside
+     the map the depth is the far side of the box, so everything there is lit.
    - `glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, tex, 0)`,
-     `glDrawBuffer(GL_NONE)`, `glReadBuffer(GL_NONE)`
-2. Light matrix, with `center` and `radius` of the scene's bounding sphere:
-   - `lightView = glm::lookAt(center + L * 2 * radius, center, up)`
-   - `lightProj = glm::ortho(-radius, radius, -radius, radius, 0.1f, 4 * radius)`
-   - `uLightMatrix = lightProj * lightView`
-3. Shadow pass: bind the depth target, `glViewport(0, 0, 2048, 2048)`,
-   `glClear(GL_DEPTH_BUFFER_BIT)`, draw everything with `shadow_depth.vert`
-   (`gl_Position = uLightMatrix * uModel * vec4(position, 1)`) and an empty fragment shader.
-4. `mesh.vert` also outputs `lightSpacePos = uLightMatrix * worldPos`.
-5. Lookup in `common.glsl`:
-   - `p = lightSpacePos.xyz / lightSpacePos.w * 0.5 + 0.5`
-   - if `p.z > 1` return 1
-   - `bias = max(0.005 * (1 - N.L), 0.0005)`
-   - `texel = 1.0 / textureSize(uShadowMap, 0)`
+     `glDrawBuffer(GL_NONE)`, `glReadBuffer(GL_NONE)`, then the usual completeness check.
+   - `resizeShadowMap` makes it again only when the Map size in the panel changed. It makes the
+     new map first and frees the old one only when the new one works (no out-of-memory error,
+     framebuffer complete); otherwise the old map stays and the panel goes back to its size.
+2. Light box (`lightMatrix` in `renderer.cpp`). The light is far away, so its rays are parallel
+   and the box is an orthographic projection looking along the light:
+   - the ball around the model: the fitted model's box corners give `center`, and `radius` is
+     half the box diagonal
+   - `half = radius * 1.05`, a little room so the outer reads of the soft edge stay inside the map
+   - `eye = center + toLight * half`, `view = glm::lookAt(eye, center, up)`
+   - `up = directionFromAngles(yaw, pitch + 90)`, the way the light moves when its pitch goes
+     up. lookAt cannot use an up direction along the view direction, and this one is always at
+     a right angle to it, also straight overhead, and turns smoothly as the light moves, so the
+     map never jumps. Away from overhead it gives the same box as using the Y axis.
+   - `projection = glm::ortho(-half, half, -half, half, 0, 2 * half)`, so the box's depth spans
+     exactly the ball
+   - `uLightMatrix = projection * view`, the same matrix for drawing and for reading the map.
+
+   The box fits the model only, not the ground: the ground is never drawn into the map.
+3. Shadow pass (`drawShadowMap`): bind the shadow framebuffer, `glViewport(0, 0, size, size)`,
+   `glClear(GL_DEPTH_BUFFER_BIT)`, `glDisable(GL_CULL_FACE)`, and draw every part of the model with
+   the depth program:
+   - `shadow_depth.vert`: `gl_Position = uLightMatrix * uModel * vec4(position, 1)`, and it passes
+     both UV sets on
+   - `shadow_depth.frag` writes no color. For Mask parts it reads the base color alpha the same
+     way as the lighting pass and does `discard` below the cutoff (the plain rule without the
+     smooth edge, since a depth image has no samples to share out), so cut-out shadows have the
+     same holes.
+   - No culling here: a closed model casts the same shadow either way, and an open one (a leaf, a
+     hair card) still blocks the light from behind.
+4. Lookup (`shadowVisibility(position, N)` in `common.glsl`, called in `hybrid_main.glsl` with the
+   already flipped normal). The position in the light's box is worked out here from the world
+   position, so `mesh.vert` did not change:
+   - Shadows off: return 1
+   - normal offset: `lightSpace = uLightMatrix * vec4(position + N * uShadowNormalOffset, 1)`.
+     The renderer gives the offset in world units: Bias plus Softness (both in texels) times the
+     size of one texel, `2 * half / map size`. The reads of the soft edge reach Softness texels
+     from the point, so the offset grows with them, and Bias is the margin on top.
+   - `p = lightSpace.xyz / lightSpace.w * 0.5 + 0.5`
+   - `depth = min(p.z, 1) - SHADOW_DEPTH_BIAS` with `SHADOW_DEPTH_BIAS = 0.0005`, a small extra on
+     top of the normal offset, about one texel of the box depth at 2048. Smaller values brought
+     back acne with a wide soft edge and did not tighten the contacts visibly. The `min` matters: the ground under a low light can
+     lie past the far side of the box, and a shadow the model casts there should still show. The
+     usual `if (p.z > 1) return 1` would light those long shadows.
+   - `texel = 1.0 / vec2(textureSize(uShadowMap, 0))`
    - average over the 9 offsets x, y in -1, 0, 1 of
-     `(p.z - bias <= texture(uShadowMap, p.xy + vec2(x, y) * texel).r) ? 1.0 : 0.0`
-6. `shadowPhysical(vis)` returns `vis` unchanged.
+     `texture(uShadowMap, vec3(p.xy + vec2(x, y) * texel * uShadowSoftness, depth))`
+   - The offsets are computed instead of passed to `textureOffset`, because `textureOffset` needs
+     offsets that are fixed when the shader is compiled, and loop counters are not.
+   - `uShadowMap` is a `sampler2DShadow` on texture unit 3.
+5. What happens with `visibility` did not change: `shadowPhysical(vis)` returns it as is,
+   `shadowStylized(vis)` is still `step(0.5, vis)` until Shadow in the ramp, and the Shadow slider
+   mixes the two. Only the light's own diffuse and highlight take it. The fill light and the
+   reflections come from the whole sky, so the light's shadow does not dim them. The Shadow
+   visibility debug view now shows the real shadow.
+6. Ground (`createPlane` in `mesh.cpp`, `createGroundModel` in `main.cpp`): a square as big as the
+   floor grid (`GROUND_HALF_SIZE = 10`), `GROUND_GAP = 0.005` under the grid lines so the two do
+   not flicker through each other, facing up and single-sided (from below you see the model, not
+   the ground). It is a one-part model with white textures, mid gray (`srgbToLinear(0.5)`),
+   metallic 0 and roughness 1, drawn after the model with the same program and the identity model
+   matrix. It receives the shadow but is not drawn into the map, so it casts none and cannot get
+   acne from itself.
+7. Frame order in `main.cpp`: resize the HDR target, resize the shadow map if needed, run the
+   shadow pass (only while Shadows on is ticked), then bind the HDR target again with
+   `glViewport(0, 0, width, height)` before the clear, because the shadow pass left its own size
+   behind. `drawScene` binds the depth texture on unit 3 and unbinds it at the end, since the next
+   frame draws into it again. `R` also reloads the depth shaders ("Shadow depth shaders
+   reloaded").
+8. Panel: a new Shadows section after Light, and two ticks elsewhere. Every control has its
+   default in `settings.h` and a reset arrow, and is part of its section's reset and Reset all.
+
+   | Control | Section | Default | What it does |
+   |---|---|---|---|
+   | Shadows on | Shadows | on | Off lights everything and skips the shadow pass |
+   | Softness | Shadows | 1 (0 to 2) | Distance between the 9 reads, in texels. 0 is still a little soft from the linear filter |
+   | Bias | Shadows | 1.0 (0 to 4) | Margin in texels on top of Softness; the normal offset is Bias + Softness. Too little shows acne, too much peter panning |
+   | Map size | Shadows | 2048 (1024, 2048, 4096) | Texels along each side. Bigger is sharper and a little slower |
+   | Show ground | View | on | The gray ground plane |
+   | Smooth cut-out edges | Model | on | The alpha-to-coverage edge for cut-outs; off is the hard cut |
+
+   How the Bias default was found: on the sphere at Softness 1, an offset a bit below 2 texels
+   still shows faint acne rings in the Shadow visibility view, and the toon side turns the line
+   between light and dark into a striped band; at 2 and above it is clean, with no loose shadows.
+   With Softness 2 the same 2 texels left faint rings and 3 was clean. The 9 reads plus the linear
+   filter reach about Softness + 1 texels from the point, so the offset is Softness plus a margin
+   of 1.
+
+Good to know: a thin noisy line can still show right where light turns to dark in the Shadow
+visibility view. There N.L is about 0, so the physical side is dark anyway; Shadow in the ramp
+deals with it on the toon side. The shadow pass plus the ground cost about 0.1 ms per frame at
+2048 on our machine.
+
+**Choices and why** (for the slides):
+
+- **Cut-out by the glTF rule, with an alpha-to-coverage edge.** The outline is exactly the
+  specification's, and with our 4 samples per pixel the edge gets 5 steps instead of a hard cut
+  (the method is from Ben Golus's article on anti-aliased alpha testing). Plain alpha-to-coverage
+  without the sharpening would turn half-transparent texels into a dither pattern, which is not
+  what glTF means by Mask.
+- **Culling and the normal flip as in glTF.** Closed models look the same with or without
+  culling; open single-sided surfaces disappear from behind as in the Khronos viewer, and
+  double-sided leaves are lit correctly from both sides.
+- **Hardware compare with a linear filter, 3 x 3 reads.** The usual 3 x 3 average of plain
+  compares (LearnOpenGL) gives 10 gray steps across an edge. With the compare in the texture each
+  read can already mix neighbouring texels (usually 4, but the exact filter is up to
+  the driver), so the edge is a smooth ramp for about the same cost.
+  Contact-hardening shadows would be closer to a real sun (sharp at contact, softer farther
+  away), but take several times the reads; that is an extra.
+- **Normal offset plus a tiny depth bias instead of a slope bias.** LearnOpenGL's
+  `max(0.05 * (1 - N.L), 0.005)` is tuned to its own depth range and still trades acne against
+  peter panning. Moving the point along its normal by a number of texels follows the map size and
+  the model size by itself, and adding Softness to it gives a wider soft edge the room it needs.
+- **No front-face culling in the shadow pass.** It is a common acne fix, but it only works for
+  closed meshes; leaves, hair cards and a flat floor have no back side to draw.
+- **Light box on the model's ball, with a depth clamp.** The box is as small as it can be for any
+  light direction, so the texels are as small as they can be. The ground is outside it, and the
+  clamp lets shadows that reach past the far side still show.
+- **Ground receives but does not cast.** It has nothing to shadow, and keeping it out of the map
+  means it cannot shadow itself.
+- **Only the light's terms are shadowed.** The sky light comes from everywhere, so one light's
+  shadow should not take it away. The sky's own soft shadow under the model would need ambient
+  occlusion, listed as an extra.
 
 ---
 
@@ -699,15 +896,22 @@ bands as the shading.
 1. `shadowStylized(vis) = smoothstep(T - 0.02, T + 0.02, vis)` with `T = uShadowThreshold`.
 2. The ramp lookup from ramp shading already multiplies `t` by the shadow, so a shadowed pixel reads the
    dark end of the ramp. Nothing is multiplied on afterward.
-3. Removing speckles, in this order:
-   - Normal offset: before the light transform, move the position along the normal,
-     `worldPos + N * offset`, with an offset of about one or two shadow map texels in world units.
-   - Draw the shadow pass with `glCullFace(GL_FRONT)`, then switch back to `GL_BACK`.
+3. Removing speckles. The hard toon edge shows every bit of acne the soft physical shadow hides:
+   - Normal offset: already in from the Shadow map part (the Bias slider, in texels). If acne
+     shows on the toon side only, try a higher Bias before anything else.
+   - Front-face culling in the shadow pass is not used: it breaks open meshes such as leaves,
+     hair cards and the floor, which have no back side to draw.
    - Put the ramp's first step a little above t = 0.5, so the unreliable zone where the surface
      turns away from the light is already in the dark band.
+4. With "Follows ramp bands" ticked, the toon highlight takes the shadow twice: once as
+   `* shadow` and once more through the ramp lookup, whose `t` is also multiplied by the shadow.
+   With a hard shadow that makes no difference (0 stays 0 and 1 stays 1), but with a soft one (the
+   Shadow slider toward PBR, or a smoothstep edge) the highlight fades faster than the diffuse at
+   the shadow's edge. Worth a look when the shadow goes into the ramp.
 
-**Open point.** What the shadow slider means exactly is still to be decided: edge hardness (as
-written here) or moving the shadow into the ramp lookup.
+**What the shadow slider means.** This is decided: the Shadow slider blends the edge from soft
+(PBR) to hard (toon), and the shadow inside the ramp lookup is part of the toon diffuse, so it
+follows the Diffuse slider. If it looks wrong once it is built, we can talk about it again.
 
 ---
 

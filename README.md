@@ -113,7 +113,7 @@ with OpenGL 4.1" means the driver does not offer OpenGL 4.1; updating it usually
 | `Esc` | Quit |
 
 The control panel on the right shows the frame rate and OpenGL version, a Reset camera button,
-the light direction, intensity and ambient color, the environment (see Environment lighting
+the light direction, intensity and ambient color, the shadows (see Shadows below), the environment (see Environment lighting
 below), exposure and the tone curve with two
 ticks (see Tone mapping below), the base color, metallic and roughness, the NPR shading settings
 (see below), and the blend
@@ -131,8 +131,7 @@ The PBR diffuse and specular are real Cook-Torrance shading, and the NPR diffuse
 the ramp shading and toon highlight described below. The PBR ambient and reflections come from
 the environment; the NPR ambient is still a placeholder and the NPR side has no reflections yet,
 so moving the Reflections slider toward NPR fades them out.
-The Shadow slider has no visible effect yet, because there are no
-shadows until the shadow map is added.
+The Shadow slider mixes the soft PBR shadow edge with the hard NPR one.
 The window opens maximized.
 
 ### Loading a model
@@ -153,6 +152,15 @@ values and textures.
 
 "Sphere grid" shows 7 x 7 spheres for checking the PBR shading: metallic goes from 0 in the bottom
 row to 1 in the top row, and roughness from 0 on the left to 1 on the right.
+
+Two test models show cut-outs: GlassVaseFlowers (leaves and petals) and AlphaBlendModeTest (a
+row of boxes with different cutoffs). A cut-out is a material whose see-through texels are not
+drawn at all, such as a leaf painted on a flat card (glTF calls it alpha mode Mask), and its
+shadow has the same holes. "Smooth cut-out edges" under the Model menu softens their edges using
+the 4 samples each pixel has (alpha-to-coverage); untick it to see the hard cut. Real
+see-through materials (glTF alpha mode Blend, such as the vase's glass) are still drawn solid.
+As glTF asks, single-sided parts are not drawn from behind, and double-sided ones are lit the
+same from both sides.
 
 Which Material controls change what: on "Sphere" the Base color, Metallic and Roughness controls
 all apply. On "Sphere grid" only Base color applies (every sphere takes it), because each sphere
@@ -191,15 +199,16 @@ The Debug view menu under it shows one value on its own in every view: Default i
 picture, then base color, emissive (the glow some models have, such as the small readout on the
 side of WaterBottle; black for most), metallic, roughness, the surface normal (as a color, x red, y green, z
 blue), the occlusion texture (how much of the surroundings each point sees, white where the
-model has none), shadow visibility (white everywhere until shadows are added), and the diffuse, specular,
+model has none), shadow visibility (white where the light reaches, black in shadow), and the diffuse, specular,
 ambient or reflections term alone. Specular is the highlight from the light, Ambient the fill light
 from the environment and Reflections the environment seen in the surface. Debug views use the plain
 background. Both sides use metallic and roughness: the NPR side only for its highlight.
 
-Each view also shows a faint grid on the floor under the model, with the X axis line in red and
-the Z axis line in blue, and a small set of axes in its bottom left corner: X red, Y green, Z blue.
-The corner axes turn with the camera, so they show which way you are looking. The Show grid and
-Show axes checkboxes under the Debug view menu turn them on and off.
+Each view also shows a gray ground under the model that catches its shadow, a faint grid on it,
+with the X axis line in red and the Z axis line in blue, and a small set of axes in its bottom
+left corner: X red, Y green, Z blue. The corner axes turn with the camera, so they show which way
+you are looking. The Show grid, Show ground and Show axes checkboxes under the Debug view menu
+turn them on and off. The ground is only drawn from above, so from below you see the model.
 
 The shader is split into five files in `shaders/`: `common.glsl` (shared values),
 `environment.glsl` (reading the environment), `pbr_terms.glsl` (physical side), `npr_terms.glsl`
@@ -209,6 +218,25 @@ shows the file name and line.
 
 Planned: middle mouse drag to pan, `1` `2` `3` `4` as shortcuts for the view modes, and `Tab` to
 show or hide the panel.
+
+### Shadows
+
+The light casts a shadow: the model shadows itself and the ground. Before each frame the program
+draws the model's depth as seen from the light into a square image, the shadow map, and every
+point then checks whether something nearer the light is in the way. The Shadows section of the
+panel has:
+
+- **Shadows on**: off lights everything as if nothing were in the way.
+- **Softness**: how wide the soft shadow edge is, in shadow map texels (pixels of that image).
+  0 gives the thinnest edge.
+- **Bias**: extra margin on top of the soft edge. Each point is moved out along its normal (straight away from the surface) by
+  Bias plus Softness texels before the check, so a wider edge gets more room by itself. Too little shows
+  "shadow acne", dark specks or rings on lit surfaces that shadow themselves; too much makes the
+  shadow come loose from the object ("peter panning").
+- **Map size**: 1024, 2048 or 4096 texels along each side. Bigger is sharper and a little slower.
+
+The sky light (the fill light and the reflections) is not darkened by this shadow, because it
+comes from everywhere; see Environment lighting below.
 
 ### Tone mapping
 

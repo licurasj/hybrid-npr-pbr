@@ -75,7 +75,8 @@ void scrollCallback(GLFWwindow* window, double xOffset, double yOffset);
 // Shaders
 // Build the shader programs again and keep the old one of each that fails
 void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLuint& toneMapProgram,
-                   EnvironmentMap& environment, GLuint& brdfLookupTable, GLuint emptyVertexArray);
+                   GLuint& depthProgram, EnvironmentMap& environment, GLuint& brdfLookupTable,
+                   GLuint emptyVertexArray);
 
 // Textures
 // Load a ramp image of the stylized diffuse, or a white one if the file cannot be read
@@ -88,6 +89,8 @@ EnvironmentMap loadEnvironment(const std::string& path);
 Model createSphereModel();
 // 7 x 7 spheres with metallic growing upward and roughness growing to the right
 Model createSphereGridModel();
+// The gray ground plane under the grid, as a model with one part
+Model createGroundModel();
 // Paths of the model files in a folder, sorted by name
 std::vector<std::string> findModelFiles(const std::string& folder);
 
@@ -150,11 +153,13 @@ void scrollCallback(GLFWwindow* window, double xOffset, double yOffset) {
 
 // Build the shaders again from the files
 // If the new version has an error, the old program stays in use.
-// The sphere shader, the sky shader, the line shader and the tone mapping shader are checked one by one.
+// The sphere shader, the sky shader, the line shader, the tone mapping shader and the shadow
+// depth shader are checked one by one.
 // The environment lighting maps and the lookup table are drawn by shaders too, so they are built
 // again from the new files; if one of those shaders has an error, the old maps stay.
 void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLuint& toneMapProgram,
-                   EnvironmentMap& environment, GLuint& brdfLookupTable, GLuint emptyVertexArray) {
+                   GLuint& depthProgram, EnvironmentMap& environment, GLuint& brdfLookupTable,
+                   GLuint emptyVertexArray) {
   GLuint newProgram = loadShaderProgram(shaderFolder, "mesh.vert", fragmentFiles);
   if (newProgram == 0) {
     std::printf("Keeping the old shaders\n");
@@ -189,6 +194,15 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
     glDeleteProgram(toneMapProgram);
     toneMapProgram = newToneMapProgram;
     std::printf("Tone mapping shaders reloaded\n");
+  }
+
+  GLuint newDepthProgram = loadShaderPair(shaderFolder, "shadow_depth.vert", "shadow_depth.frag");
+  if (newDepthProgram == 0) {
+    std::printf("Keeping the old shadow depth shaders\n");
+  } else {
+    glDeleteProgram(depthProgram);
+    depthProgram = newDepthProgram;
+    std::printf("Shadow depth shaders reloaded\n");
   }
 
   // The maps need an environment image to start from, which the first frame loads
@@ -309,6 +323,34 @@ Model createSphereGridModel() {
 }
 
 
+// The ground plane, as big as the floor grid and just under it
+// It is a model with one part so it is drawn and lit like any other, with white textures and
+// a mid gray, fully rough, non-metal material (our own pick, so the shadow reads clearly).
+// It is single-sided, so from below the ground is not drawn and the model can be seen.
+Model createGroundModel() {
+  Model ground;
+  GLuint white = createWhiteTexture();
+  ground.textures.push_back(white);
+
+  ModelPart part;
+  part.mesh = createPlane(GROUND_HALF_SIZE, FLOOR_HEIGHT - GROUND_GAP);
+  part.material.baseColorTexture.id = white;
+  part.material.metallicRoughnessTexture.id = white;
+  part.material.occlusionTexture.id = white;
+  part.material.emissiveTexture.id = white;
+  // Mid gray picked by eye, so it is turned into a linear value like the panel colors
+  part.material.baseColorFactor = glm::vec4(srgbToLinear(glm::vec3(0.5f)), 1.0f);
+  part.material.metallicFactor = 0.0f;
+  part.material.roughnessFactor = 1.0f;
+  part.material.doubleSided = false;
+  ground.parts.push_back(part);
+
+  ground.boundsMin = glm::vec3(-GROUND_HALF_SIZE, FLOOR_HEIGHT - GROUND_GAP, -GROUND_HALF_SIZE);
+  ground.boundsMax = glm::vec3(GROUND_HALF_SIZE, FLOOR_HEIGHT - GROUND_GAP, GROUND_HALF_SIZE);
+  return ground;
+}
+
+
 // Paths of the glTF, GLB, OBJ and FBX files in a folder, sorted by name
 // A missing folder gives an empty list. Entries that cannot be read are skipped.
 std::vector<std::string> findModelFiles(const std::string& folder) {
@@ -400,7 +442,8 @@ int main(int argc, char** argv) {
   GLuint lineProgram = loadShaderPair(shaderFolder, "line.vert", "line.frag");
   GLuint toneMapProgram = loadShaderPair(shaderFolder, "fullscreen.vert", "tonemap.frag");
   GLuint skyProgram = loadShaderProgram(shaderFolder, "skybox.vert", skyFragmentFiles);
-  if (program == 0 || lineProgram == 0 || toneMapProgram == 0 || skyProgram == 0) {
+  GLuint depthProgram = loadShaderPair(shaderFolder, "shadow_depth.vert", "shadow_depth.frag");
+  if (program == 0 || lineProgram == 0 || toneMapProgram == 0 || skyProgram == 0 || depthProgram == 0) {
     std::printf("Could not load the shaders, stopping\n");
     shutdownUi();
     glfwTerminate();
@@ -440,6 +483,7 @@ int main(int argc, char** argv) {
   // The sphere and the sphere grid stay loaded the whole time, a model file only while it is shown
   Model sphere = createSphereModel();
   Model sphereGrid = createSphereGridModel();
+  Model ground = createGroundModel();
   Model fileModel;
   int shownChoice = 0;
 
@@ -467,6 +511,15 @@ int main(int argc, char** argv) {
   HdrTarget hdrTarget;
   if (!createHdrTarget(hdrTarget, std::max(startFramebufferWidth, 1), std::max(startFramebufferHeight, 1))) {
     std::printf("Could not make the HDR target, stopping\n");
+    shutdownUi();
+    glfwTerminate();
+    return 1;
+  }
+
+  // The shadow map, at the size picked in the panel
+  ShadowMap shadowMap;
+  if (!createShadowMap(shadowMap, SHADOW_MAP_SIZES[settings.shadowMapSizeChoice])) {
+    std::printf("Could not make the shadow map, stopping\n");
     shutdownUi();
     glfwTerminate();
     return 1;
@@ -518,8 +571,8 @@ int main(int argc, char** argv) {
     // R reloads the shaders once per key press, not every frame it is held
     bool reloadKeyDown = !typing && glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS;
     if (reloadKeyDown && !reloadKeyWasDown) {
-      reloadShaders(program, skyProgram, lineProgram, toneMapProgram, environment, brdfLookupTable,
-                    emptyVertexArray);
+      reloadShaders(program, skyProgram, lineProgram, toneMapProgram, depthProgram, environment,
+                    brdfLookupTable, emptyVertexArray);
     }
     reloadKeyWasDown = reloadKeyDown;
 
@@ -588,20 +641,42 @@ int main(int argc, char** argv) {
       break;
     }
 
-    // The scene goes into the HDR target, which is cleared as a whole first
-    glBindFramebuffer(GL_FRAMEBUFFER, hdrTarget.framebuffer);
-    glClearColor(background, background, background, 0.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    // A new map size in the panel needs a new shadow map
+    // If it cannot be made, the old map stays and the panel goes back to its size.
+    if (!resizeShadowMap(shadowMap, SHADOW_MAP_SIZES[settings.shadowMapSizeChoice])) {
+      std::printf("Could not make the shadow map for the new size, keeping %d x %d\n", shadowMap.size,
+                  shadowMap.size);
+      for (int i = 0; i < SHADOW_MAP_SIZE_COUNT; i++) {
+        if (SHADOW_MAP_SIZES[i] == shadowMap.size) {
+          settings.shadowMapSizeChoice = i;
+        }
+      }
+    }
 
-    // The scene is drawn in strips, one per view of the view mode
     const Model* shownModel = &fileModel;
     if (shownChoice == MODEL_SPHERE) {
       shownModel = &sphere;
     } else if (shownChoice == MODEL_SPHERE_GRID) {
       shownModel = &sphereGrid;
     }
-    drawScene(program, skyProgram, lineProgram, *shownModel, rampTextures[settings.rampChoice], environment,
-              brdfLookupTable, skyCube, grid, axes, camera, settings, sceneWidth, height);
+
+    // First the shadow pass draws the model's depth as seen from the light
+    // With shadows off the map is not read, so it is not drawn either.
+    if (settings.shadowsOn) {
+      drawShadowMap(depthProgram, shadowMap, *shownModel, settings);
+    }
+
+    // The scene goes into the HDR target, which is cleared as a whole first
+    // The shadow pass used its own size, so the viewport is set back to the whole target.
+    glBindFramebuffer(GL_FRAMEBUFFER, hdrTarget.framebuffer);
+    glViewport(0, 0, width, height);
+    glClearColor(background, background, background, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    // The scene is drawn in strips, one per view of the view mode
+    drawScene(program, skyProgram, lineProgram, *shownModel, ground, shadowMap,
+              rampTextures[settings.rampChoice], environment, brdfLookupTable, skyCube, grid, axes, camera,
+              settings, sceneWidth, height);
 
     // Draw the HDR picture onto the window with the tone mapping pass
     // It treats each sample on its own and averages them there.
@@ -620,6 +695,7 @@ int main(int argc, char** argv) {
   // Free the buffers and shaders while the OpenGL context still exists
   deleteModel(sphere);
   deleteModel(sphereGrid);
+  deleteModel(ground);
   deleteModel(fileModel);
   glDeleteTextures(RAMP_COUNT, rampTextures);
   deleteEnvironmentMap(environment);
@@ -628,11 +704,13 @@ int main(int argc, char** argv) {
   deleteLines(grid);
   deleteLines(axes);
   deleteHdrTarget(hdrTarget);
+  deleteShadowMap(shadowMap);
   glDeleteVertexArrays(1, &emptyVertexArray);
   glDeleteProgram(program);
   glDeleteProgram(lineProgram);
   glDeleteProgram(toneMapProgram);
   glDeleteProgram(skyProgram);
+  glDeleteProgram(depthProgram);
 
   shutdownUi();
   glfwTerminate();

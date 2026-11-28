@@ -22,17 +22,17 @@ material class hierarchy.
 | Module | Responsible for | Hands on |
 |---|---|---|
 | `main.cpp` | Creates the window, loads everything once, runs the frame loop | Calls the modules below in order |
-| `settings.h` | One plain struct with every value the UI can change: blend weights (five terms plus tone mapping), light direction, exposure, tone curve and the two tone mapping ticks, ramp choice and toon highlight threshold, strength and the follows-ramp tick, environment choice, background, rotation, intensity and method, view mode, debug view | Read by the renderer, written by the UI |
+| `settings.h` | One plain struct with every value the UI can change: blend weights (five terms plus tone mapping), light direction, shadow settings (on/off, softness, bias, map size), exposure, tone curve and the two tone mapping ticks, ramp choice and toon highlight threshold, strength and the follows-ramp tick, environment choice, background, rotation, intensity and method, view mode, debug view, the grid, ground and axes ticks, the smooth cut-out edges tick | Read by the renderer, written by the UI |
 | `camera` | Orbit camera: turns mouse input into a view matrix and a projection matrix | Two matrices to the renderer |
 | `shader` | Reads GLSL files, joins them, compiles, links, reports errors, sets uniforms, reloads on request | A program id |
 | `texture` | Loads images with stb_image and creates GPU textures with the right color space. Loads the `.hdr` environment image and turns it into a cubemap | Texture ids |
 | `environment` | Builds the environment lighting maps from the cubemap (irradiance and prefiltered maps) and the BRDF lookup table, with small fragment-shader passes | Texture ids |
-| `mesh` | Holds one vertex array (positions, normals, UVs) and draws it. Can generate a sphere and the cube for the sky | A drawable mesh |
+| `mesh` | Holds one vertex array (positions, normals, UVs) and draws it. Can generate a sphere, the cube for the sky and the flat ground plane | A drawable mesh |
 | `model` | Reads a model file with Assimp (glTF first, but OBJ and FBX work too) and turns it into meshes and materials | A list of mesh and material pairs |
-| `material.h` | A plain struct: the texture ids and constant factors for one material | Bound by the renderer before drawing |
+| `material.h` | A plain struct: the texture ids and constant factors for one material, plus its glTF alpha mode, alpha cutoff and double-sided flag | Bound by the renderer before drawing |
 | `color` | One small helper, `srgbToLinear`, for colors picked by eye (background, grid, axes, panel colors) | Linear colors |
-| `framebuffer` | Creates the off-screen targets: the HDR target (a 4x multisample float color texture and a multisampled depth buffer) and later the shadow depth map | Framebuffer and texture ids |
-| `renderer` | Runs the three passes for one frame | The final image on screen |
+| `framebuffer` | Creates the off-screen targets: the HDR target (a 4x multisample float color texture and a multisampled depth buffer) and the shadow map (a depth texture with depth compare on and its own framebuffer) | Framebuffer and texture ids |
+| `renderer` | Runs the passes for one frame: works out the light's box, draws the shadow map, then the scene (model and ground) and the tone mapping | The final image on screen |
 | `ui` | Draws the ImGui control panel | Changes to `Settings` |
 
 ```mermaid
@@ -76,12 +76,12 @@ The shaders live in `shaders/` as separate files:
 | File | Contents |
 |---|---|
 | `mesh.vert` | Vertex shader for the lighting pass |
-| `common.glsl` | Uniforms, the `Surface` and `Light` structs, texture reading |
+| `common.glsl` | Uniforms, the `Surface` and `Light` structs, texture reading, the shadow map lookup |
 | `environment.glsl` | Reading the environment cubemaps with their rotation and intensity (used by the hybrid shader and the sky) |
 | `pbr_terms.glsl` | The physical version of each lighting term |
 | `npr_terms.glsl` | The stylized version of each lighting term |
 | `hybrid_main.glsl` | `main()`: builds the inputs, calls both versions, blends, debug views |
-| `shadow_depth.vert`, `shadow_depth.frag` | Shadow pass |
+| `shadow_depth.vert`, `shadow_depth.frag` | Shadow pass: depth only, cut-out parts leave out the same pixels as in the lighting pass |
 | `fullscreen.vert`, `tonemap.frag` | Tone mapping pass |
 | `skybox.vert`, `skybox.frag` | The sky behind the model |
 | `sampling.glsl`, `irradiance.frag`, `prefilter.frag`, `brdf_lut.frag` | Startup passes that build the environment lighting maps and the lookup table |
@@ -98,9 +98,11 @@ us can each work in our own file.
 1. Read mouse and keyboard input. Update the camera and the light direction.
 2. Build the control panel. Slider changes go into `Settings`.
 3. Compute the light's view-projection matrix: an orthographic box that looks along the light
-   direction and encloses the model.
+   direction and encloses the ball around the model (not the ground, which casts no shadow).
 4. When the Environment menu changed (and on the first frame): load the `.hdr` image, turn it into
    a cubemap and build its lighting maps (see "Made at startup" below).
+5. When the Map size in the panel changed: make the shadow map again at the new size (if that
+   fails, the old map and size are kept).
 
 ### Made at startup
 
@@ -118,8 +120,8 @@ the whole table, and kept until the program ends or the environment changes:
 
 | Pass | Draws | Reads | Writes into |
 |---|---|---|---|
-| 1. Shadow | The model, seen from the light, depth only | Vertex positions, light matrix | Shadow map: a 2048 x 2048 depth texture |
-| 2. Lighting | The model with the hybrid shader, once per view, then the grid and axes, then the sky (a cube at the far depth, drawn only where nothing else is; skipped for the Plain background and in debug views) | Material textures, shadow map, environment cubemap and its lighting maps, BRDF lookup table, ramp texture, camera and light uniforms, blend weights | HDR target: 16-bit float color and depth the size of the window, 4 samples per pixel. Alpha marks scene pixels (model and sky 1, everything else 0) |
+| 1. Shadow (skipped while Shadows on is unticked) | The model, seen from the light, depth only, every face (no culling). Cut-out parts leave out pixels below their alpha cutoff | Vertex positions, light matrix; for cut-out parts also the texture coordinates, vertex color alpha, base color texture alpha and factor alpha | Shadow map: a square 24-bit depth texture, 1024, 2048 (the start) or 4096 texels wide as picked in the panel, with its own framebuffer and viewport. Afterwards the HDR target is bound again and the viewport set back to the window |
+| 2. Lighting | The model with the hybrid shader, once per view, then the gray ground plane (while Show ground is ticked, same shader), then the sky (a cube at the far depth, drawn only where nothing else is; skipped for the Plain background and in debug views), then the grid and axes | Material textures, shadow map, environment cubemap and its lighting maps, BRDF lookup table, ramp texture, camera and light uniforms, blend weights | HDR target: 16-bit float color and depth the size of the window, 4 samples per pixel. Alpha marks scene pixels (model, ground and sky 1, everything else 0) |
 | 2b. Outline (optional) | The model again, slightly enlarged, back faces only, in a flat color | Vertex positions and normals | The same HDR target |
 | 3. Tone mapping | One triangle that covers the screen, drawn once per view and once more for the area under the panel. Each sample of a pixel gets its own treatment, then they are averaged | Every sample of the HDR target, exposure, tone curve, tone amount of each view | The window's own framebuffer |
 | 4. UI | The ImGui panel | ImGui draw data | The window's own framebuffer |
@@ -210,11 +212,13 @@ Loaded data             Mesh: positions, normals, UVs, indices
                         constant factors
         |
         v  uploaded to the GPU once
-GPU objects             Vertex array with attributes 0 position, 1 normal, 2 UV
+GPU objects             Vertex array with attributes 0 position, 1 normal, 2 UV, 3 tangent,
+                        4 second UV, 5 vertex color
                         2D textures
         |
         v  renderer, every frame, before drawing the mesh
 Uniforms and bindings   Matrices: model, view, projection, light
+                        Alpha mode, alpha cutoff and base color alpha (cut-outs)
                         Camera position, light direction, color and intensity
                         Texture units: 0 base color, 1 metallic-roughness, 2 normal (optional),
                         3 shadow map, 4 environment cubemap, 5 ramp, 6 irradiance map,
@@ -223,7 +227,9 @@ Uniforms and bindings   Matrices: model, view, projection, light
                         Five blend weights, stylized parameters, debug view number
         |
         v  mesh.vert, per vertex
-Passed to fragments     World position, world normal, UV, position in light space
+Passed to fragments     World position, world normal, both UV sets, vertex color (white when
+                        the mesh has none)
+                        (the position in the light's box is worked out per pixel)
         |
         v  hybrid shader, per pixel
 Linear HDR color        Written to the HDR target, several samples per pixel
@@ -241,6 +247,19 @@ when they are loaded, so the shader only ever sees one layout.
 ### Inputs every term receives
 
 `hybrid_main.glsl` builds two structs once per pixel and passes them to every term function.
+Before that it handles two things from the glTF material:
+
+- **Cut-out** (alpha mode Mask): alpha is the base color texture's alpha times the factor's alpha
+  times the vertex color's alpha. A pixel below the material's cutoff is dropped (`discard`), so it
+  leaves no color and no depth. With "Smooth cut-out edges" ticked the shader instead turns alpha
+  into how much of the pixel is covered, going from empty to full over about one pixel centered on
+  the cutoff, so a pixel just below the cutoff can still keep part of its samples; it writes that
+  share as its alpha output; alpha-to-coverage then keeps only that share of the 4
+  samples, and alpha-to-one stores 1 in the kept ones, so the scene mark the tone mapping reads
+  stays right. Blend materials are drawn solid for now.
+- **Back faces**: single-sided parts have them culled. Double-sided parts are drawn from both
+  sides, and on a back face (`gl_FrontFacing` false) the normal is turned around, so the back of
+  a leaf is lit like its front.
 
 ```glsl
 struct Surface {
@@ -269,8 +288,12 @@ struct Light {
 | Ambient: `vec3 ambient*(Surface s)` | Fill light from the environment: the irradiance map along N times the base color, times (1 - F)(1 - metallic) with the non-metal environment F, so metals have none. Times the glTF occlusion; not dimmed by the shadow | A flat ambient color times the base color (a placeholder for now) |
 | Reflections: `vec3 reflections*(Surface s)` | The environment seen along the reflection direction: the prefiltered map at the level for the roughness, times the environment Fresnel from the BRDF lookup table (with the multiple-bounce compensation). Times the glTF occlusion; not dimmed by the shadow | None yet (black), so sliding toward NPR fades the reflections out |
 
-The shadow map lookup itself (the depth comparison and the 3 x 3 filtering) is shared code in
-`common.glsl`. It produces `visibility`, a number from 0 (in shadow) to 1 (lit).
+The shadow map lookup itself is shared code in `common.glsl`: `shadowVisibility(position, N)`
+moves the point a little out along its (flipped) normal, puts it into the light's box with the
+light matrix, and averages 9 reads of the shadow map around it, each with the hardware depth
+compare and a linear filter. It produces `visibility`, a number from 0 (in shadow) to 1 (lit),
+or 1 everywhere while Shadows on is unticked. The ground gets it like the model. Only the light's
+diffuse and specular take it; ambient and reflections do not.
 
 ### Blending
 
@@ -337,7 +360,7 @@ Kept simple on purpose:
   prefiltered map assumes the camera looks along the normal (no stretched reflections at grazing
   angles). The simpler method with the cubemap's ordinary mip chain stays in as a switch for
   comparison.
-- One fixed shadow map that encloses the model. No cascades.
+- One shadow map that encloses the model, with a size picked in the panel. No cascades.
 - The scene is drawn three times for the comparison view, not composited in a cleverer way.
 - No hot paths are optimized. The target is one model at interactive frame rates.
 - Loading supports what our test assets need from glTF: triangles, positions, normals, one UV set
@@ -374,8 +397,18 @@ Kept simple on purpose:
   light than the depth stored there.
 - **PCF, percentage closer filtering.** Averaging several shadow comparisons around a pixel to
   soften the shadow edge.
-- **Shadow acne.** Speckled false shadows on lit surfaces, caused by limited depth precision. Fixed
-  with a small depth offset called a bias.
+- **Shadow acne.** Speckled false shadows on lit surfaces, where a surface finds its own depth in
+  the map and shadows itself, because the map stores one depth per texel and in steps. Fixed with
+  a bias: we move each point a little out along its normal (normal offset) and add a tiny depth
+  offset.
+- **Peter panning.** The opposite mistake: too much bias, and the shadow comes loose from the
+  object that casts it, so the object seems to float.
+- **Cut-out (alpha test).** A material whose transparent texels are simply not drawn, such as a
+  leaf drawn on a flat card. glTF calls it alpha mode Mask.
+- **Alpha-to-coverage.** An OpenGL switch for multisampled targets: the shader's alpha output says
+  how many of a pixel's samples are covered, which smooths the edge of a cut-out.
+- **Back-face culling.** Skipping the triangles that face away from the camera. glTF asks for it on
+  single-sided materials.
 - **Cubemap.** Six square textures arranged as a cube and looked up with a direction. Used for the
   environment.
 - **Mip level.** A smaller, blurrier copy of a texture. Higher levels are blurrier.

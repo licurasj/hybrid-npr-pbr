@@ -38,6 +38,7 @@ uniform sampler2D uMetallicRoughnessTexture;  // texture unit 1
 uniform int uBaseColorUVSet;                  // which texture coordinates each texture uses, 0 or 1
 uniform int uMetallicRoughnessUVSet;
 uniform vec3 uBaseColor;
+uniform float uBaseColorAlpha;                // alpha of the base color factor
 uniform float uMetallic;
 uniform float uRoughness;
 
@@ -53,6 +54,21 @@ uniform float uOcclusionStrength;
 uniform sampler2D uEmissiveTexture;           // texture unit 10
 uniform int uEmissiveUVSet;
 uniform vec3 uEmissiveFactor;
+
+// Cut-out (glTF alpha mode Mask): pixels whose alpha is below the cutoff are left out
+// uAlphaMask is 1 for a cut-out material and 0 for the others, which ignore alpha.
+// uSmoothCutoutEdges is 1 when the edge is smoothed with the samples of each pixel instead of a
+// hard cut (only for cut-out materials).
+uniform int uAlphaMask;
+uniform float uAlphaCutoff;
+uniform int uSmoothCutoutEdges;
+
+// Shadow map of the light (see shadowVisibility below)
+uniform sampler2DShadow uShadowMap;  // texture unit 3, depth compare on
+uniform mat4 uLightMatrix;           // world space to the light's box
+uniform int uShadowsOn;              // 0 lights everything
+uniform float uShadowSoftness;       // distance between the reads, in shadow map texels
+uniform float uShadowNormalOffset;   // how far the point moves out along its normal, in world units
 
 // Which value to show on its own, 0 is the normal lit picture
 uniform int uDebugView;
@@ -78,4 +94,42 @@ vec3 halfVector(Surface s, Light l) {
     return vec3(0.0);
   }
   return normalize(sum);
+}
+
+
+// Small extra depth the looked up point is moved toward the light, in shadow map depth (0 to 1)
+// The normal offset does most of the work. This extra is 0.0005 of the box depth, about the size
+// of one shadow map texel at 2048 (two at 4096). Smaller values brought back acne rings with a
+// wide soft edge and did not tighten the contact shadows visibly.
+const float SHADOW_DEPTH_BIAS = 0.0005;
+
+// How much of the direct light reaches this point, 0 in shadow and 1 lit
+// The point is first moved a little out along its normal, so a surface facing the light does not
+// find its own depth in the map and shadow itself in small spots ("shadow acne").
+// The light matrix gives a position from -1 to 1 inside the light's box, moved here to 0 to 1 like
+// the shadow map. Each read compares the depth with the map and gives 0 or 1, mixed over nearby
+// texels by the linear filter (how is up to the driver, in practice the four nearest ones), and
+// the 3 x 3 reads around the point are averaged for a soft edge.
+// The reads are offset with computed coordinates: textureOffset would need offsets fixed when the
+// shader is compiled.
+float shadowVisibility(vec3 position, vec3 N) {
+  if (uShadowsOn == 0) {
+    return 1.0;
+  }
+  vec4 lightSpace = uLightMatrix * vec4(position + N * uShadowNormalOffset, 1.0);
+  vec3 p = lightSpace.xyz / lightSpace.w * 0.5 + 0.5;
+
+  // A point farther from the light than the far side of the box (the ground under a low light)
+  // is compared as if it were on the far side, so whatever is in the box still shadows it.
+  float depth = min(p.z, 1.0) - SHADOW_DEPTH_BIAS;
+
+  vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+  float sum = 0.0;
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      vec2 offset = vec2(x, y) * texel * uShadowSoftness;
+      sum += texture(uShadowMap, vec3(p.xy + offset, depth));
+    }
+  }
+  return sum / 9.0;
 }

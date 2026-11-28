@@ -3,6 +3,7 @@
 #include <glad/gl.h>
 
 #include "camera.h"
+#include "framebuffer.h"
 #include "mesh.h"
 #include "model.h"
 #include "settings.h"
@@ -20,6 +21,24 @@ const float FLOOR_HEIGHT = -1.0f;
 // so its largest side is 2 units long, the size of the sphere, with its bottom on the floor.
 glm::mat4 fitModelMatrix(const Model& model);
 
+// Half the side of the ground plane, which is as big as the floor grid
+const float GROUND_HALF_SIZE = 10.0f;
+
+// How far the ground plane sits under the grid lines
+// The lines are drawn after the ground, and at the same height the two would flicker through
+// each other (z-fighting). The gap is too small to see.
+const float GROUND_GAP = 0.005f;
+
+// Matrix from world space into the light's box, a cube around the shown model seen along the light
+glm::mat4 lightMatrix(const Model& model, const Settings& settings);
+
+// Draw the shown model's depth as seen from the light into the shadow map
+// It binds the shadow map's framebuffer and sets the viewport to the map size. Afterwards
+// framebuffer 0 is bound, and the caller binds its own target and sets its viewport again.
+// The ground is not drawn: it only receives the shadow.
+void drawShadowMap(GLuint depthProgram, const ShadowMap& shadowMap, const Model& model,
+                   const Settings& settings);
+
 // Draw the scene into the area left of the panel
 // The area is split into one strip per view of the current view mode,
 // and every strip uses the same camera and light.
@@ -29,7 +48,10 @@ glm::mat4 fitModelMatrix(const Model& model);
 // and brdfLookupTable the table the prefiltered method reads. The sky program draws it
 // behind the model on the cube mesh, unless the background is plain or a debug view is shown.
 // The line program draws the floor grid and the axis indicator in every strip.
+// ground is the floor plane, drawn with the model's program when its tick is on, and shadowMap
+// is the depth image drawShadowMap made this frame.
 void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Model& model,
+               const Model& ground, const ShadowMap& shadowMap,
                GLuint rampTexture, const EnvironmentMap& environment, GLuint brdfLookupTable, const Mesh& cube,
                const LineMesh& grid, const LineMesh& axes, const Camera& camera,
                const Settings& settings, int sceneWidth, int sceneHeight);

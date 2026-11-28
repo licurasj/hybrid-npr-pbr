@@ -16,7 +16,7 @@ struct ModelPart {
 };
 
 // A model read from a file, as a plain list of mesh and material pairs
-// The node transforms of the file are already applied to the vertex positions,
+// The node transforms of the file are already applied to the vertices while loading,
 // so every part is drawn with the same model matrix.
 struct Model {
   std::vector<ModelPart> parts;

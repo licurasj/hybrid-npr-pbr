@@ -45,7 +45,7 @@ Finished and take your name off again.
 | Test materials | | Not started |
 | Ramp shading and stylized highlight | | Finished |
 | Cook-Torrance | | Finished |
-| Shadow map | | Not started |
+| Shadow map | | Finished |
 | Shadow in the ramp | | Not started |
 | Environment lighting | | Finished |
 | Hybrid polish | | Not started |
@@ -67,7 +67,7 @@ Finished and take your name off again.
 | Shadow map | The model casts a soft shadow on itself and on the ground | Both | 5 | Phong sphere | Nov 29 |
 | Shadow in the ramp | On the toon side, shadows fall into the same color bands as the shading | NPR | 7 | Ramp shading, Shadow map | Nov 30 |
 | Environment lighting | A sky behind the model. Metals reflect it, blurrier as they get rougher | PBR | 9 | HDR and color, Cook-Torrance | Dec 1 |
-| Hybrid polish | Toon ambient light (a switch: flat color, from the sky, or from the sky in the ramp bands), preset buttons for nice mixes, labels on the three views | NPR, then Both | 7 | Ramp shading, Cook-Torrance | Dec 1 |
+| Hybrid polish | Toon ambient light (a switch: flat color, from the sky, or from the sky in the ramp bands), smooth band edges without stair-steps, preset buttons for nice mixes, labels on the three views | NPR, then Both | 7 | Ramp shading, Cook-Torrance | Dec 1 |
 | Reference check | Screenshots comparing our PBR view with a reference viewer | PBR | 4 | Cook-Torrance, Environment lighting | Dec 2 |
 | Demo and report material | Final screenshots, finished README, a practiced 10 minute demo | Both | 8 | everything | Dec 2 |
 
@@ -179,3 +179,6 @@ the test materials and come back to it later.
 | ~~Accurate reflections~~ | Already covered: Environment lighting ended up using the accurate method, so there's nothing left to do here | - | - |
 | Blend per material | Each material of a model (cloth, skin, hair) gets its own blend sliders, saved in presets, e.g. PBR cloth with NPR skin and hair | 3 | glTF loading, Hybrid polish |
 | Per-region mask | A painted mask texture fine-tunes the blend inside a material, e.g. a soft fade from skin to sleeve. Works on top of the per-material blend | 6 | Blend per material |
+| Transparency (blend) | See-through materials such as glass and thin fabric are drawn see-through instead of solid, with a panel switch | 1 to 2 | glTF loading |
+| Contact-hardening shadows | Shadows sharp where the object touches the ground and softer farther away, like under a real sun, with a sun-size slider | 3 | Shadow map |
+| Sky occlusion | The sky's own soft shadow under and around the model (screen-space ambient occlusion). A maybe, only if everything else is done | not estimated | Environment lighting |

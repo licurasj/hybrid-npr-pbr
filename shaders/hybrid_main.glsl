@@ -6,6 +6,7 @@ in vec3 worldPos;
 in vec3 worldNormal;
 in vec2 texCoord;
 in vec2 texCoord1;
+in vec4 vertexColor;  // glTF vertex color, white when the mesh has none
 
 out vec4 fragColor;
 
@@ -15,11 +16,40 @@ void main() {
   Surface s;
   s.position = worldPos;
   s.N = normalize(worldNormal);
+  // The back of a double-sided surface is lit like its front, so its normal is turned around.
+  // Single-sided surfaces have their back faces culled, so for them this never happens.
+  if (!gl_FrontFacing) {
+    s.N = -s.N;
+  }
   s.V = normalize(uCameraPos - worldPos);
   // Each texture reads the first or the second set of texture coordinates
   vec2 baseColorUV = (uBaseColorUVSet == 1) ? texCoord1 : texCoord;
   vec2 metallicRoughnessUV = (uMetallicRoughnessUVSet == 1) ? texCoord1 : texCoord;
-  s.baseColor = texture(uBaseColorTexture, baseColorUV).rgb * uBaseColor;
+  vec4 baseColorTexel = texture(uBaseColorTexture, baseColorUV);
+  // As in glTF, the base color is the texture times the factor times the vertex color
+  s.baseColor = baseColorTexel.rgb * uBaseColor * vertexColor.rgb;
+
+  // Cut-out, as in the glTF rules: alpha is the texture alpha times the factor alpha times the
+  // vertex color alpha, and a pixel with alpha below the cutoff is not drawn at all (no color and
+  // no depth).
+  // With smooth edges the alpha is turned into how much of the pixel is covered, which the
+  // graphics card uses to keep only some of the pixel's 4 samples (alpha to coverage).
+  // fwidth says how much alpha changes from one pixel to the next, so dividing by it makes the
+  // edge go from empty to full over about one pixel, centered on the cutoff.
+  // Where alpha does not change at all there is no edge to smooth, so the plain rule is used:
+  // fully covered at or above the cutoff, left out below it.
+  // fwidth is worked out here, outside the ifs, because it compares with neighbouring pixels,
+  // which must all reach the same line of the shader.
+  float alpha = baseColorTexel.a * uBaseColorAlpha * vertexColor.a;
+  float alphaChange = fwidth(alpha);
+  float coverage = (alpha < uAlphaCutoff) ? 0.0 : 1.0;
+  if (uSmoothCutoutEdges == 1 && alphaChange >= 1e-4) {
+    coverage = (alpha - uAlphaCutoff) / alphaChange + 0.5;
+  }
+  // The pixel is left out only at the end of main, after every texture read: texture reads also
+  // compare with neighbouring pixels to pick the image size, and a neighbour that has already
+  // stopped would leave them without one.
+
   vec4 metallicRoughness = texture(uMetallicRoughnessTexture, metallicRoughnessUV);
   s.roughness = metallicRoughness.g * uRoughness;
   s.metallic = metallicRoughness.b * uMetallic;
@@ -35,8 +65,10 @@ void main() {
   l.L = normalize(uLightDir);
   l.radiance = uLightRadiance;
 
-  // Shadow visibility is 1 everywhere until the shadow map exists
-  float vis = 1.0;
+  // How much of the direct light reaches this point, from the shadow map
+  // Only the light's own terms take it; the fill light and the reflections come from the whole
+  // sky, so they are not dimmed by the light's shadow.
+  float vis = shadowVisibility(s.position, s.N);
 
   // Blend each term, 0 is physical and 1 is stylized
   float shadow = mix(shadowPhysical(vis), shadowStylized(vis), uWeightShadow);
@@ -83,4 +115,15 @@ void main() {
 
   // Keep the color inside what the HDR picture can hold (see HDR_MAX in environment.glsl)
   fragColor.rgb = min(fragColor.rgb, vec3(HDR_MAX));
+
+  // Cut-out pixels with no coverage are left out
+  if (uAlphaMask == 1 && coverage <= 0.0) {
+    discard;
+  }
+
+  // For a smoothed cut-out edge the alpha output carries the coverage. The renderer also turns
+  // on "alpha to one" there, so the stored alpha is still 1 and the pixel stays marked as scene.
+  if (uAlphaMask == 1 && uSmoothCutoutEdges == 1) {
+    fragColor.a = clamp(coverage, 0.0, 1.0);
+  }
 }

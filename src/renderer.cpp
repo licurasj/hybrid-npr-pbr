@@ -70,7 +70,6 @@ static void setMethodUniforms(GLuint program, const EnvironmentMap& environment,
 // Uniforms that are the same in every strip
 static void setSharedUniforms(GLuint program, const Model& model, const Camera& camera,
                               const Settings& settings) {
-  setUniform(program, "uModel", fitModelMatrix(model));
   setUniform(program, "uView", cameraView(camera));
   setUniform(program, "uCameraPos", cameraPosition(camera));
 
@@ -90,6 +89,11 @@ static void setSharedUniforms(GLuint program, const Model& model, const Camera& 
   setUniform(program, "uRampTexture", 5);
   setUniform(program, "uOcclusionTexture", 9);
   setUniform(program, "uEmissiveTexture", 10);
+
+  // Shadow of the light, read from texture unit 3
+  setUniform(program, "uShadowMap", 3);
+  setUniform(program, "uShadowsOn", settings.shadowsOn ? 1 : 0);
+  setUniform(program, "uShadowSoftness", settings.shadowSoftness);
 
   // Every strip shows the same debug view
   setUniform(program, "uDebugView", settings.debugView);
@@ -120,11 +124,106 @@ glm::mat4 fitModelMatrix(const Model& model) {
 }
 
 
+// The ball around the model, in world space, that the light's box is fitted to
+// The model's box is moved and scaled like the model, and the ball goes through its corners.
+static void modelBall(const Model& model, glm::vec3& center, float& radius) {
+  glm::mat4 matrix = fitModelMatrix(model);
+  glm::vec3 low = glm::vec3(matrix * glm::vec4(model.boundsMin, 1.0f));
+  glm::vec3 high = glm::vec3(matrix * glm::vec4(model.boundsMax, 1.0f));
+  center = (low + high) * 0.5f;
+  radius = glm::length(high - low) * 0.5f;
+
+  // A model that is a single point still gets a box with some size
+  if (radius <= 0.0f) {
+    radius = 1.0f;
+  }
+}
+
+
+// Half the side of the light's box compared with the ball's radius, a little bigger
+// The room keeps points right on the ball from being cut off by rounding, and keeps the outer
+// reads of the soft edge inside the map.
+const float LIGHT_BOX_ROOM = 1.05f;
+
+// Matrix from world space into the light's box, used to draw and to read the shadow map
+// The light is far away, so its rays are parallel and the box is an orthographic projection
+// (no perspective) looking along the light. The box is a cube around the model's ball: its near
+// side is where the ball starts and its far side where the ball ends, as seen from the light.
+// The ground is not inside it since it casts no shadow; shadowVisibility in common.glsl handles
+// points beyond the far side.
+glm::mat4 lightMatrix(const Model& model, const Settings& settings) {
+  glm::vec3 center;
+  float radius;
+  modelBall(model, center, radius);
+  float half = radius * LIGHT_BOX_ROOM;
+
+  // The light direction points from the surface toward the light
+  glm::vec3 toLight = directionFromAngles(settings.lightYaw, settings.lightPitch);
+  glm::vec3 eye = center + toLight * half;
+
+  // lookAt needs an up direction that is not along the view direction. The direction the light
+  // would move to if its pitch went up by 90 degrees is always at a right angle to it, also for a
+  // light from straight above, and it turns smoothly as the light moves, so the map never jumps.
+  // Away from straight above it gives the same box as the Y axis would, since lookAt only keeps
+  // the part of up that is at a right angle to the light.
+  glm::vec3 up = directionFromAngles(settings.lightYaw, settings.lightPitch + 90.0f);
+  glm::mat4 view = glm::lookAt(eye, center, up);
+  glm::mat4 projection = glm::ortho(-half, half, -half, half, 0.0f, 2.0f * half);
+  return projection * view;
+}
+
+
+// How far a point is moved along its normal before the shadow lookup, in world units
+// The reads of the soft edge reach Softness texels (plus the linear filter) away from the point,
+// so the move is the Softness plus the Bias margin, both in shadow map texels. One texel covers the
+// box side divided by the map size.
+static float shadowNormalOffset(const Model& model, const Settings& settings, int mapSize) {
+  glm::vec3 center;
+  float radius;
+  modelBall(model, center, radius);
+  float texelSize = 2.0f * radius * LIGHT_BOX_ROOM / (float)mapSize;
+  return (settings.shadowBias + settings.shadowSoftness) * texelSize;
+}
+
+
+// Draw the model's depth as seen from the light into the shadow map
+void drawShadowMap(GLuint depthProgram, const ShadowMap& shadowMap, const Model& model,
+                   const Settings& settings) {
+  // The shadow map has its own framebuffer and size; the lighting pass sets its own again after
+  glBindFramebuffer(GL_FRAMEBUFFER, shadowMap.framebuffer);
+  glViewport(0, 0, shadowMap.size, shadowMap.size);
+  glClear(GL_DEPTH_BUFFER_BIT);
+
+  glUseProgram(depthProgram);
+  setUniform(depthProgram, "uLightMatrix", lightMatrix(model, settings));
+  setUniform(depthProgram, "uModel", fitModelMatrix(model));
+  setUniform(depthProgram, "uBaseColorTexture", 0);
+
+  // Every face is drawn, also the back of single-sided ones: a closed model casts the same shadow
+  // either way, and an open one (a leaf, a hair card) still blocks the light from behind
+  glDisable(GL_CULL_FACE);
+
+  for (const ModelPart& part : model.parts) {
+    const Material& material = part.material;
+    setUniform(depthProgram, "uBaseColorUVSet", material.baseColorTexture.uvSet);
+    setUniform(depthProgram, "uBaseColorAlpha", material.baseColorFactor.a);
+    setUniform(depthProgram, "uAlphaMask", (material.alphaMode == ALPHA_MASK) ? 1 : 0);
+    setUniform(depthProgram, "uAlphaCutoff", material.alphaCutoff);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, material.baseColorTexture.id);
+    drawMesh(part.mesh);
+  }
+
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+
 // Draw every mesh of the model with its own material
-static void drawModel(GLuint program, const Model& model) {
+static void drawModel(GLuint program, const Model& model, const Settings& settings) {
   for (const ModelPart& part : model.parts) {
     const Material& material = part.material;
     setUniform(program, "uBaseColor", glm::vec3(material.baseColorFactor));
+    setUniform(program, "uBaseColorAlpha", material.baseColorFactor.a);
     setUniform(program, "uMetallic", material.metallicFactor);
     setUniform(program, "uRoughness", material.roughnessFactor);
     setUniform(program, "uOcclusionStrength", material.occlusionStrength);
@@ -145,8 +244,41 @@ static void drawModel(GLuint program, const Model& model) {
     glActiveTexture(GL_TEXTURE10);
     glBindTexture(GL_TEXTURE_2D, material.emissiveTexture.id);
 
+    // Cut-out materials leave out pixels below their alpha cutoff (see hybrid_main.glsl).
+    // Blend materials are drawn opaque for now, like Opaque ones.
+    bool cutout = (material.alphaMode == ALPHA_MASK);
+    bool smoothEdges = cutout && settings.smoothCutoutEdges;
+    setUniform(program, "uAlphaMask", cutout ? 1 : 0);
+    setUniform(program, "uAlphaCutoff", material.alphaCutoff);
+    setUniform(program, "uSmoothCutoutEdges", smoothEdges ? 1 : 0);
+
+    // Smooth edges: the shader's alpha output says how many of the pixel's samples are covered.
+    // Alpha to one then stores alpha 1 in the covered samples, because the tone mapping pass
+    // reads alpha as the mark for scene pixels.
+    if (smoothEdges) {
+      glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+      glEnable(GL_SAMPLE_ALPHA_TO_ONE);
+    }
+
+    // As in glTF, a single-sided surface is not drawn from behind (back-face culling),
+    // while a double-sided one is drawn from both sides.
+    // Front faces are the ones whose corners go counterclockwise on screen, the OpenGL default
+    // and the glTF rule.
+    if (material.doubleSided) {
+      glDisable(GL_CULL_FACE);
+    } else {
+      glEnable(GL_CULL_FACE);
+    }
+
     drawMesh(part.mesh);
+
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    glDisable(GL_SAMPLE_ALPHA_TO_ONE);
   }
+
+  // Culling is only for the model, so the sky cube, the grid and the other passes are drawn
+  // without it
+  glDisable(GL_CULL_FACE);
 
   // Leave unit 0 active, which is what the panel code expects
   glActiveTexture(GL_TEXTURE0);
@@ -252,6 +384,7 @@ const int DEBUG_SHADOW = 7;
 
 // Draw the scene once per strip of the current view mode
 void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Model& model,
+               const Model& ground, const ShadowMap& shadowMap,
                GLuint rampTexture, const EnvironmentMap& environment, GLuint brdfLookupTable, const Mesh& cube,
                const LineMesh& grid, const LineMesh& axes, const Camera& camera,
                const Settings& settings, int sceneWidth, int sceneHeight) {
@@ -260,6 +393,8 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
 
   glUseProgram(program);
   setSharedUniforms(program, model, camera, settings);
+  setUniform(program, "uLightMatrix", lightMatrix(model, settings));
+  setUniform(program, "uShadowNormalOffset", shadowNormalOffset(model, settings, shadowMap.size));
   setEnvironmentUniforms(program, environment, settings);
   setMethodUniforms(program, environment, brdfLookupTable, settings);
 
@@ -275,6 +410,8 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
   // The ramp, the environment and its maps are the same for every part of the model,
   // so each is bound once on its own unit
   // Unit 0 is left active again, which is what the panel code expects.
+  glActiveTexture(GL_TEXTURE3);
+  glBindTexture(GL_TEXTURE_2D, shadowMap.depthTexture);
   glActiveTexture(GL_TEXTURE4);
   glBindTexture(GL_TEXTURE_CUBE_MAP, environment.cubemap);
   glActiveTexture(GL_TEXTURE5);
@@ -310,7 +447,14 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
     setUniform(program, "uProjection", projection);
 
     setViewWeights(program, views[i], settings);
-    drawModel(program, model);
+    setUniform(program, "uModel", fitModelMatrix(model));
+    drawModel(program, model, settings);
+
+    // The ground is already in place in world space, so it is not moved or scaled
+    if (settings.showGround) {
+      setUniform(program, "uModel", glm::mat4(1.0f));
+      drawModel(program, ground, settings);
+    }
 
     // The sky goes after the model, so it is only drawn where the model left the far depth.
     // Its depth is exactly the far depth, which the usual test (less than) would reject, so
@@ -340,6 +484,11 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
   // The panel code keeps whatever scissor state it finds,
   // so turn it off or the next clear only reaches the last strip.
   glDisable(GL_SCISSOR_TEST);
+
+  // The shadow map is drawn into again in the next frame, so it is not left bound for reading
+  glActiveTexture(GL_TEXTURE3);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glActiveTexture(GL_TEXTURE0);
 }
 
 

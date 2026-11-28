@@ -6,15 +6,17 @@
 #include <vector>
 
 // Number of floats in one vertex: position 3, normal 3, texture coordinate 2, tangent 4,
-// second texture coordinate 2
-const int FLOATS_PER_VERTEX = 14;
+// second texture coordinate 2, color 4
+const int FLOATS_PER_VERTEX = 18;
 
 // One drawable mesh on the GPU
-// Each vertex has a position, a normal, a texture coordinate, a tangent and a second texture
-// coordinate. glTF lets each texture pick one of two sets of texture coordinates. A mesh with
+// Each vertex has a position, a normal, a texture coordinate, a tangent, a second texture
+// coordinate and a color. glTF lets each texture pick one of two sets of texture coordinates. A mesh with
 // only one set gets a copy of it as the second set, so the shader can always read both.
 // The tangent points along the texture's U direction. Its fourth number is 1 or -1 and says
 // which way the bitangent points, the same way glTF stores tangents. Normal mapping needs it later.
+// The color is the glTF vertex color (red, green, blue, alpha, linear), which multiplies the base
+// color and its alpha. Meshes without one get white, which changes nothing.
 struct Mesh {
   GLuint vao = 0;
   GLuint vbo = 0;
@@ -28,6 +30,10 @@ Mesh createMesh(const std::vector<float>& vertices, const std::vector<unsigned i
 // Make a sphere with the given number of rows and columns
 // Without a center and radius it is the unit sphere around the origin.
 Mesh createSphere(int stacks, int slices, glm::vec3 center = glm::vec3(0.0f), float radius = 1.0f);
+
+// Make a flat square facing up, from minus half to plus half the size in X and Z at this height
+// Its texture coordinates go from 0 to 1 across it.
+Mesh createPlane(float halfSize, float height);
 
 // Make a cube from -1 to 1 on every axis, used to draw the sky around the scene
 // Only the positions are used, the other vertex values are 0.

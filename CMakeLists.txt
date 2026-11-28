@@ -103,6 +103,10 @@ target_link_libraries(viewer PRIVATE glad glfw glm::glm imgui assimp::assimp)
 # stb_image reads the texture images. It is a single header file kept in third_party.
 target_include_directories(viewer PRIVATE third_party/stb)
 
+# Assimp comes with the RapidJSON reader (header files only). The model loader uses it to read
+# whether a glTF vertex color has an alpha, which Assimp does not tell.
+target_include_directories(viewer PRIVATE ${assimp_SOURCE_DIR}/contrib/rapidjson/include)
+
 # The program reads the shaders straight from the source folder
 # so it works from any folder and the R key reloads the files we edit.
 target_compile_definitions(viewer PRIVATE SHADER_DIR="${CMAKE_SOURCE_DIR}/shaders/")
