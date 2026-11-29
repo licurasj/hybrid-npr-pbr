@@ -93,8 +93,10 @@ vec3 specularStylized(Surface s, Light l, float shadow) {
 
   // Optional: a large highlight that reaches past a band edge takes that band's brightness,
   // like a painted toon highlight. Off, it is one clean shape that ends only at N.L = 0.
+  // The band is looked up without the shadow (shadow 1), because the highlight already took the
+  // shadow once above. Looking it up with the shadow would dim a soft shadow edge twice.
   if (uHighlightFollowsRamp) {
-    highlight *= rampLookup(rampPosition(s, l, shadow));
+    highlight *= rampLookup(rampPosition(s, l, 1.0));
   }
   return highlight;
 }

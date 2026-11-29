@@ -58,7 +58,7 @@ struct Settings {
   // Extra margin, in shadow map texels, on top of the soft edge's width: each point is moved out
   // along its normal by Bias plus Softness texels before it is looked up. It keeps a lit surface
   // from shadowing itself in small spots.
-  float shadowBias = 1.0f;
+  float shadowBias = 2.0f;
   // Size of the shadow map, an entry of SHADOW_MAP_SIZES (0 is 1024, 1 is 2048, 2 is 4096)
   int shadowMapSizeChoice = 1;
 

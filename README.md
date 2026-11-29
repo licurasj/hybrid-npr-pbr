@@ -229,7 +229,7 @@ panel has:
 - **Shadows on**: off lights everything as if nothing were in the way.
 - **Softness**: how wide the soft shadow edge is, in shadow map texels (pixels of that image).
   0 gives the thinnest edge.
-- **Bias**: extra margin on top of the soft edge. Each point is moved out along its normal (straight away from the surface) by
+- **Bias** (default 2): extra margin on top of the soft edge. Each point is moved out along its normal (straight away from the surface) by
   Bias plus Softness texels before the check, so a wider edge gets more room by itself. Too little shows
   "shadow acne", dark specks or rings on lit surfaces that shadow themselves; too much makes the
   shadow come loose from the object ("peter panning").

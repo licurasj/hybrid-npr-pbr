@@ -46,7 +46,7 @@ Finished and take your name off again.
 | Ramp shading and stylized highlight | | Finished |
 | Cook-Torrance | | Finished |
 | Shadow map | | Finished |
-| Shadow in the ramp | | Not started |
+| Shadow in the ramp | | Finished |
 | Environment lighting | | Finished |
 | Hybrid polish | | Not started |
 | Reference check | | Not started |

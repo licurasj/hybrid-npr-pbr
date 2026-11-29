@@ -523,8 +523,9 @@ flat spot whose size follows roughness through the same GGX shape the PBR highli
      It is 0 where N.L <= 0 (light behind the surface) and fades in over about 1.4 pixels, so the
      highlight does not end in a jagged arc where it meets the dark side.
    - `result = mask * fade * uHighlightStrength * (1 - roughness) / pi * tint * radiance * shadow`
-   - If "Follows ramp bands" is ticked, `result *= rampLookup(t)`, the same ramp value the
-     diffuse uses at this pixel.
+   - If "Follows ramp bands" is ticked, `result *= rampLookup(N.L * 0.5 + 0.5)`, the ramp band
+     the diffuse has at this pixel when nothing shadows it. The shadow is left out of this lookup
+     because `result` already took it once (see "Shadow in the ramp").
    - `dFdx` and `dFdy` are undefined inside an `if` that only some pixels take, so they come first.
      The only `if` is on the "Follows ramp bands" uniform, which is the same for every pixel.
 5. Why the highlight grows with roughness: the mask is on where
@@ -833,17 +834,28 @@ float. A *texel* is one pixel of a texture, here of the shadow map.
    |---|---|---|---|
    | Shadows on | Shadows | on | Off lights everything and skips the shadow pass |
    | Softness | Shadows | 1 (0 to 2) | Distance between the 9 reads, in texels. 0 is still a little soft from the linear filter |
-   | Bias | Shadows | 1.0 (0 to 4) | Margin in texels on top of Softness; the normal offset is Bias + Softness. Too little shows acne, too much peter panning |
+   | Bias | Shadows | 2.0 (0 to 4) | Margin in texels on top of Softness; the normal offset is Bias + Softness. Too little shows acne, too much peter panning |
    | Map size | Shadows | 2048 (1024, 2048, 4096) | Texels along each side. Bigger is sharper and a little slower |
    | Show ground | View | on | The gray ground plane |
    | Smooth cut-out edges | Model | on | The alpha-to-coverage edge for cut-outs; off is the hard cut |
 
-   How the Bias default was found: on the sphere at Softness 1, an offset a bit below 2 texels
-   still shows faint acne rings in the Shadow visibility view, and the toon side turns the line
-   between light and dark into a striped band; at 2 and above it is clean, with no loose shadows.
-   With Softness 2 the same 2 texels left faint rings and 3 was clean. The 9 reads plus the linear
-   filter reach about Softness + 1 texels from the point, so the offset is Softness plus a margin
-   of 1.
+   How the first Bias default was found: on the sphere at Softness 1, an offset a bit below 2
+   texels still showed faint acne rings in the Shadow visibility view, and the Hybrid view turned
+   the line between light and dark into a striped band; with an offset of 2 texels the Shadow
+   visibility view of the sphere was clean, with no loose shadows. With Softness 2 the same 2
+   texels left faint rings and 3 was clean. The 9 reads plus the linear filter reach about
+   Softness + 1 texels from the point, so the offset is Softness plus a margin (the Bias slider),
+   which made Bias slider 1 the first default.
+
+   Later, in Shadow in the ramp, the Bias slider default went up from 1 to 2 (an offset of 3
+   texels instead of 2 at Softness 1). With the 2-texel offset the soft shadow still dipped to
+   about 0.99 next to the line between light and dark, and the Hybrid view turned those dips into
+   single dark dots along the band edges. With 3 texels the dots were gone on the tested sphere
+   (light from above and at the default height, both ramps), and the shadow still touches the
+   object where it stands on the ground (sphere, Sphere grid, WaterBottle, the vase with its
+   cut-out leaves). We also tried the largest offset in world units the defaults allow, Softness 2
+   on the 1024 map (4 texels of a twice as large texel): contacts still attached, two dots left on
+   the sphere with the light from above. Other models and settings were not tested.
 
 Good to know: a thin noisy line can still show right where light turns to dark in the Shadow
 visibility view. There N.L is about 0, so the physical side is dark anyway; Shadow in the ramp
@@ -886,28 +898,50 @@ deals with it on the toon side. The shadow pass plus the ground cost about 0.1 m
 ## Shadow in the ramp (NPR)
 
 **What gets done.** On the stylized side the shadow has a hard edge and lands in the same color
-bands as the shading.
+bands as the shading, so a cast shadow and the dark side of an object are the same color and join
+without a seam.
 
-**Files.** `shaders/npr_terms.glsl`, `shaders/hybrid_main.glsl`, `shaders/common.glsl` (bias),
-`src/ui.cpp`.
+**Files.** `shaders/npr_terms.glsl` (and `shaders/common.glsl` for the shadow lookup, if the edge
+needs work).
 
 **How.**
 
-1. `shadowStylized(vis) = smoothstep(T - 0.02, T + 0.02, vis)` with `T = uShadowThreshold`.
-2. The ramp lookup from ramp shading already multiplies `t` by the shadow, so a shadowed pixel reads the
-   dark end of the ramp. Nothing is multiplied on afterward.
-3. Removing speckles. The hard toon edge shows every bit of acne the soft physical shadow hides:
+1. `shadowStylized(vis) = step(0.5, vis)`: a pixel counts as lit when its filtered visibility,
+   the average of the 9 shadow map compare reads (each read can itself be a blend of neighbouring
+   texels), is at least 0.5. The edge is one pixel hard (no smoothing yet), and there is no
+   threshold slider. A soft edge about a pixel wide and a threshold could come with the band
+   sliders in Hybrid polish.
+2. The ramp lookup from ramp shading already multiplies `t` by the shadow,
+   `t = (N.L * 0.5 + 0.5) * shadow`, so a shadowed pixel reads the dark end of the ramp. Nothing
+   is multiplied on afterward. This is the same idea the common toon shaders use (Unity Toon
+   Shader, lilToon, MToon and Roystan's toon shader all multiply the shadow into the Lambert term
+   before the band step). Because the toon shadow is 0 or 1, a shadowed pixel gets `t = 0` and the
+   dark side gets `t` below the first edge (0.55), and both land in the darkest band.
+3. The highlight takes the shadow once. With "Follows ramp bands" ticked, the band is looked up at
+   `N.L * 0.5 + 0.5` without the shadow, then the highlight is multiplied by the shadow once. If
+   the band lookup also used the shadow, a soft shadow edge (the Shadow slider toward PBR) would
+   dim the highlight twice and it would fade faster than the diffuse. The switch stays off by
+   default.
+4. Speckles. The toon step hides small acne: a dip in visibility that stays at 0.5 or above
+   counts as fully lit. Acne that goes below 0.5 shows as a hard dark speck, and in the Hybrid
+   view (Shadow slider below 1) the sharp ramp can turn even small dips into a band step:
    - Normal offset: already in from the Shadow map part (the Bias slider, in texels). If acne
-     shows on the toon side only, try a higher Bias before anything else.
+     shows, try a higher Bias before anything else.
    - Front-face culling in the shadow pass is not used: it breaks open meshes such as leaves,
      hair cards and the floor, which have no back side to draw.
-   - Put the ramp's first step a little above t = 0.5, so the unreliable zone where the surface
-     turns away from the light is already in the dark band.
-4. With "Follows ramp bands" ticked, the toon highlight takes the shadow twice: once as
-   `* shadow` and once more through the ramp lookup, whose `t` is also multiplied by the shadow.
-   With a hard shadow that makes no difference (0 stays 0 and 1 stays 1), but with a soft one (the
-   Shadow slider toward PBR, or a smoothstep edge) the highlight fades faster than the diffuse at
-   the shadow's edge. Worth a look when the shadow goes into the ramp.
+   - The ramps' first edge sits at t = 0.55 (N.L = 0.1), a little above 0.5, so the unreliable
+     zone where the surface turns away from the light is already in the dark band.
+   - Good to know: in the Hybrid view even a faint dip in the soft shadow next to the terminator
+     (visibility about 0.99) pushes a pixel just above a band edge into the darker band, so single
+     dark dots can show along the edge. The pure Toon view does not show these, because the step
+     turns 0.99 into 1. That is why the Bias slider default is 2: at Bias slider 1 the dots showed
+     on the sphere, at 2 they were gone on the tested sphere. The sharp ramp edge can still flip a
+     band in the Hybrid view wherever the shadow changes a little near an edge (inside a soft
+     shadow edge, for example). If dots come back on a model, try a higher Bias first.
+   - Also good to know: with the three-band ramp and the light at its default height (pitch 30),
+     the flat ground sits exactly on the second band edge (t = 0.75), so in the Hybrid view the
+     ground inside a soft shadow edge can flip between the two upper bands. We left this for the
+     band sliders in Hybrid polish, where the edges can be moved.
 
 **What the shadow slider means.** This is decided: the Shadow slider blends the edge from soft
 (PBR) to hard (toon), and the shadow inside the ramp lookup is part of the toon diffuse, so it
