@@ -48,7 +48,8 @@ Finished and take your name off again.
 | Shadow map | | Finished |
 | Shadow in the ramp | | Finished |
 | Environment lighting | | Finished |
-| Hybrid polish | | Not started |
+| Toon look | | Not started |
+| Presets and labels | | Not started |
 | Reference check | | Not started |
 | Demo and report material | | Not started |
 
@@ -67,11 +68,12 @@ Finished and take your name off again.
 | Shadow map | The model casts a soft shadow on itself and on the ground | Both | 5 | Phong sphere | Nov 29 |
 | Shadow in the ramp | On the toon side, shadows fall into the same color bands as the shading | NPR | 7 | Ramp shading, Shadow map | Nov 30 |
 | Environment lighting | A sky behind the model. Metals reflect it, blurrier as they get rougher | PBR | 9 | HDR and color, Cook-Torrance | Dec 1 |
-| Hybrid polish | Toon ambient light (a switch: flat color, from the sky, or from the sky in the ramp bands), smooth band edges without stair-steps, preset buttons for nice mixes, labels on the three views | NPR, then Both | 7 | Ramp shading, Cook-Torrance | Dec 1 |
+| Toon look | Toon ambient light (a switch: flat color, from the sky, or from the sky in the ramp bands), smooth band edges without stair-steps, sliders that move where each band starts | NPR | 9 | Ramp shading, Shadow in the ramp, Environment lighting | Dec 1 |
+| Presets and labels | Preset buttons for nice mixes, labels on the three views | Both | 4 | Toon look | Dec 1 |
 | Reference check | Screenshots comparing our PBR view with a reference viewer | PBR | 4 | Cook-Torrance, Environment lighting | Dec 2 |
 | Demo and report material | Final screenshots, finished README, a practiced 10 minute demo | Both | 8 | everything | Dec 2 |
 
-That's about 94 hours in total, which is a full two weeks. The extras further down are only for
+That's about 100 hours in total, which is a full two weeks. The extras further down are only for
 when we have time left.
 
 ## What holds up what
@@ -84,12 +86,13 @@ when we have time left.
 | HDR and color | Both | Cook-Torrance, Environment lighting |
 | glTF loading | Both | Nothing, though the Reference check uses its models |
 | Test materials | Both | Nothing |
-| Ramp shading and stylized highlight | NPR | Shadow in the ramp, Hybrid polish |
-| Cook-Torrance | PBR | Environment lighting, Hybrid polish, Reference check |
+| Ramp shading and stylized highlight | NPR | Shadow in the ramp, Toon look |
+| Cook-Torrance | PBR | Environment lighting, Reference check |
 | Shadow map | Both | Shadow in the ramp |
-| Shadow in the ramp | NPR | Nothing |
-| Environment lighting | PBR | Reference check |
-| Hybrid polish | NPR, then Both | Nothing |
+| Shadow in the ramp | NPR | Toon look |
+| Environment lighting | PBR | Toon look, Reference check |
+| Toon look | NPR | Presets and labels |
+| Presets and labels | Both | Nothing |
 | Reference check | PBR | Nothing |
 | Demo and report material | Both | Nothing |
 
@@ -143,7 +146,10 @@ Quick things to look for. They're there to catch mistakes early, not to be ticke
   speckles.
 - **Environment lighting.** A perfectly smooth metal sphere mirrors the sky with no seams, the
   right way up. A fully rough one shows a smooth blur.
-- **Hybrid polish.** Each preset looks the same after a restart. Each debug view shows what its
+- **Toon look.** Each ambient choice gives a clearly different toon picture. Band edges look
+  smooth up close, with no stair-steps. Moving a band slider moves that edge on the model, and
+  the cast shadow still joins the dark side.
+- **Presets and labels.** Each preset looks the same after a restart. Each debug view shows what its
   name says.
 - **Reference check.** We load the same sample models in our viewer and in the
   [Khronos glTF Sample Viewer](https://github.khronos.org/glTF-Sample-Viewer-Release/). The
@@ -157,7 +163,7 @@ Quick things to look for. They're there to catch mistakes early, not to be ticke
 Nothing is cut for now. If we do fall behind, these are the easiest things to drop, in this order.
 The main idea, blending each lighting term separately, survives all of them.
 
-1. The preset buttons and view labels in Hybrid polish
+1. Presets and labels, the whole part
 2. Two of the five test materials (keep cloth, leather and metal)
 3. Reflections: use a plain ambient color on the PBR side
 4. Soft shadow edges: use a single hard shadow sample
@@ -177,7 +183,7 @@ the test materials and come back to it later.
 | Stretched highlight | For brushed metal or satin | 5 | Cook-Torrance, Normal mapping |
 | Toon reflections | Metals on the toon side reflect the sky cut into a few hard color steps, with an Off / On switch | 2 | Environment lighting |
 | ~~Accurate reflections~~ | Already covered: Environment lighting ended up using the accurate method, so there's nothing left to do here | - | - |
-| Blend per material | Each material of a model (cloth, skin, hair) gets its own blend sliders, saved in presets, e.g. PBR cloth with NPR skin and hair | 3 | glTF loading, Hybrid polish |
+| Blend per material | Each material of a model (cloth, skin, hair) gets its own blend sliders, saved in presets, e.g. PBR cloth with NPR skin and hair | 3 | glTF loading, Presets and labels |
 | Per-region mask | A painted mask texture fine-tunes the blend inside a material, e.g. a soft fade from skin to sleeve. Works on top of the per-material blend | 6 | Blend per material |
 | Transparency (blend) | See-through materials such as glass and thin fabric are drawn see-through instead of solid, with a panel switch | 1 to 2 | glTF loading |
 | Contact-hardening shadows | Shadows sharp where the object touches the ground and softer farther away, like under a real sun, with a sun-size slider | 3 | Shadow map |

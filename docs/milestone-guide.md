@@ -910,7 +910,7 @@ needs work).
    the average of the 9 shadow map compare reads (each read can itself be a blend of neighbouring
    texels), is at least 0.5. The edge is one pixel hard (no smoothing yet), and there is no
    threshold slider. A soft edge about a pixel wide and a threshold could come with the band
-   sliders in Hybrid polish.
+   sliders in Toon look.
 2. The ramp lookup from ramp shading already multiplies `t` by the shadow,
    `t = (N.L * 0.5 + 0.5) * shadow`, so a shadowed pixel reads the dark end of the ramp. Nothing
    is multiplied on afterward. This is the same idea the common toon shaders use (Unity Toon
@@ -941,7 +941,7 @@ needs work).
    - Also good to know: with the three-band ramp and the light at its default height (pitch 30),
      the flat ground sits exactly on the second band edge (t = 0.75), so in the Hybrid view the
      ground inside a soft shadow edge can flip between the two upper bands. We left this for the
-     band sliders in Hybrid polish, where the edges can be moved.
+     band sliders in Toon look, where the edges can be moved.
 
 **What the shadow slider means.** This is decided: the Shadow slider blends the edge from soft
 (PBR) to hard (toon), and the shadow inside the ramp lookup is part of the toon diffuse, so it
@@ -1103,22 +1103,38 @@ speckles in the sunny sky.
 
 ---
 
-## Hybrid polish (NPR, then Both)
+## Toon look (NPR)
 
-**What gets done.** The final stylized ambient, preset buttons, labels on the three views, and
-every debug view working.
+**What gets done.** The toon side's ambient light, smooth band edges, and sliders for where each
+band starts.
 
 **Files.** `shaders/npr_terms.glsl`, `shaders/hybrid_main.glsl`, `src/settings.h`, `src/ui.cpp`.
 
+**How.** This is an outline. The details get filled in here when the part is built.
+
+1. Ambient: a switch with three choices. Flat is `uAmbientColor * s.baseColor` with a color
+   picker (`ImGui::ColorEdit3`). From sky uses the sky's diffuse light from Environment lighting.
+   The third one puts that sky light through the ramp bands.
+2. Band edges: soften each edge by about a pixel so it has no stair-steps, the same way the toon
+   highlight edge is done. The toon shadow edge gets the same treatment.
+3. Band sliders: sliders that move where each band starts, for the two-band and the three-band
+   ramp.
+
+---
+
+## Presets and labels (Both)
+
+**What gets done.** Preset buttons, labels on the three views, and every debug view working.
+
+**Files.** `src/settings.h`, `src/ui.cpp`.
+
 **How.**
 
-1. NPR: `ambientStylized = uAmbientColor * s.baseColor`, with a color picker
-   (`ImGui::ColorEdit3`).
-2. Both: presets are a small array of `{ name, five weights }`. `ImGui::Button(name)` copies the
+1. Presets are a small array of `{ name, five weights }`. `ImGui::Button(name)` copies the
    weights into `Settings`.
-3. Both: labels with
+2. Labels with
    `ImGui::GetForegroundDrawList()->AddText(position, color, "PBR")`, one per strip.
-4. Both: go through every debug view number and confirm it shows the term it names.
+3. Go through every debug view number and confirm it shows the term it names.
 
 ---
 
