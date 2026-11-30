@@ -324,6 +324,32 @@ static void sliderWithBox(const char* label, float* value, float defaultValue, f
 }
 
 
+// Smallest gap between the two three-band edges, and the range both edges stay in
+// With no gap the middle band would have no width at all.
+const float EDGE_GAP = 0.05f;
+const float EDGE_MIN = 0.05f;
+const float EDGE_MAX = 0.95f;
+
+// Keep the two three-band edges in order, at least EDGE_GAP apart
+// The edge the user moved stays where it was put and pushes the other one along, so dragging
+// the first edge up pushes the second one up, and moving the second edge below the first one
+// (by dragging or by its reset arrow) pushes the first one down. firstMoved says which one moved.
+static void keepEdgesApart(Settings& settings, bool firstMoved) {
+  float& first = settings.threeBandFirstEdge;
+  float& second = settings.threeBandSecondEdge;
+  // Leave room for the other edge inside the range
+  first = std::fmin(std::fmax(first, EDGE_MIN), EDGE_MAX - EDGE_GAP);
+  second = std::fmin(std::fmax(second, EDGE_MIN + EDGE_GAP), EDGE_MAX);
+  if (second - first < EDGE_GAP) {
+    if (firstMoved) {
+      second = first + EDGE_GAP;
+    } else {
+      first = second - EDGE_GAP;
+    }
+  }
+}
+
+
 // Whether anything in a section differs from its default, as the panel shows it
 // These use the same tests as the reset arrows after each control.
 static bool viewChanged(const Settings& s, const Settings& d) {
@@ -347,8 +373,7 @@ static bool cameraChanged(const Camera& c) {
 static bool lightChanged(const Settings& s, const Settings& d) {
   return sliderChanged(s.lightYaw, d.lightYaw, ANGLE_FORMAT) ||
          sliderChanged(s.lightPitch, d.lightPitch, ANGLE_FORMAT) ||
-         sliderChanged(s.lightIntensity, d.lightIntensity, VALUE_FORMAT) ||
-         colorChanged(s.ambientColor, d.ambientColor);
+         sliderChanged(s.lightIntensity, d.lightIntensity, VALUE_FORMAT);
 }
 
 static bool shadowChanged(const Settings& s, const Settings& d) {
@@ -381,9 +406,19 @@ static bool materialChanged(const Settings& s, const Settings& d) {
 
 static bool nprChanged(const Settings& s, const Settings& d) {
   return s.rampChoice != d.rampChoice ||
+         sliderChanged(s.twoBandEdge, d.twoBandEdge, VALUE_FORMAT) ||
+         sliderChanged(s.twoBandDark, d.twoBandDark, VALUE_FORMAT) ||
+         sliderChanged(s.twoBandLit, d.twoBandLit, VALUE_FORMAT) ||
+         sliderChanged(s.threeBandFirstEdge, d.threeBandFirstEdge, VALUE_FORMAT) ||
+         sliderChanged(s.threeBandSecondEdge, d.threeBandSecondEdge, VALUE_FORMAT) ||
+         sliderChanged(s.threeBandDark, d.threeBandDark, VALUE_FORMAT) ||
+         sliderChanged(s.threeBandMiddle, d.threeBandMiddle, VALUE_FORMAT) ||
+         sliderChanged(s.threeBandLit, d.threeBandLit, VALUE_FORMAT) ||
+         sliderChanged(s.shadowThreshold, d.shadowThreshold, VALUE_FORMAT) ||
          sliderChanged(s.highlightThreshold, d.highlightThreshold, VALUE_FORMAT) ||
          sliderChanged(s.highlightStrength, d.highlightStrength, VALUE_FORMAT) ||
-         s.highlightFollowsRamp != d.highlightFollowsRamp;
+         s.highlightFollowsRamp != d.highlightFollowsRamp ||
+         s.toonAmbient != d.toonAmbient || colorChanged(s.ambientColor, d.ambientColor);
 }
 
 static bool blendChanged(const Settings& s, const Settings& d) {
@@ -415,7 +450,6 @@ static void resetLight(Settings& s, const Settings& d) {
   s.lightYaw = d.lightYaw;
   s.lightPitch = d.lightPitch;
   s.lightIntensity = d.lightIntensity;
-  s.ambientColor = d.ambientColor;
 }
 
 static void resetShadow(Settings& s, const Settings& d) {
@@ -448,9 +482,20 @@ static void resetMaterial(Settings& s, const Settings& d) {
 
 static void resetNpr(Settings& s, const Settings& d) {
   s.rampChoice = d.rampChoice;
+  s.twoBandEdge = d.twoBandEdge;
+  s.twoBandDark = d.twoBandDark;
+  s.twoBandLit = d.twoBandLit;
+  s.threeBandFirstEdge = d.threeBandFirstEdge;
+  s.threeBandSecondEdge = d.threeBandSecondEdge;
+  s.threeBandDark = d.threeBandDark;
+  s.threeBandMiddle = d.threeBandMiddle;
+  s.threeBandLit = d.threeBandLit;
+  s.shadowThreshold = d.shadowThreshold;
   s.highlightThreshold = d.highlightThreshold;
   s.highlightStrength = d.highlightStrength;
   s.highlightFollowsRamp = d.highlightFollowsRamp;
+  s.toonAmbient = d.toonAmbient;
+  s.ambientColor = d.ambientColor;
 }
 
 static void resetBlend(Settings& s, const Settings& d) {
@@ -626,8 +671,6 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     sliderWithBox("Pitch", &settings.lightPitch, defaults.lightPitch, -89.0f, 89.0f, ANGLE_FORMAT);
     sliderWithBox("Intensity", &settings.lightIntensity, defaults.lightIntensity, 0.0f, 10.0f,
                   VALUE_FORMAT);
-    colorBox("Ambient color", &settings.ambientColor);
-    resetArrow("Ambient color", &settings.ambientColor, defaults.ambientColor);
   }
 
   // Shadow of the light, from a depth image of the model drawn from the light (the shadow map)
@@ -733,14 +776,66 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   }
 
   // Settings of the stylized side, they work on every model
+  // The edges are put in order before anything is drawn, so the sliders never show them the
+  // wrong way round.
+  keepEdgesApart(settings, false);
   open = sectionHeader("NPR shading", nprChanged(settings, defaults), &reset);
   if (reset) {
     resetNpr(settings, defaults);
   }
   if (open) {
-    // The ramp image gives the color bands of the toon diffuse
+    // The ramp splits the toon diffuse into flat bands
+    // Each ramp keeps its own values, so only the sliders of the picked one are shown.
     ImGui::Combo("Ramp", &settings.rampChoice, "Two bands\0Three bands\0");
     resetArrow("Ramp", &settings.rampChoice, defaults.rampChoice);
+    const char* edgeTip = "Where one band turns into the next:\n"
+                          "0.5 is where the light stops reaching, higher moves the edge toward the light";
+    const char* bandTip = "Brightness of this band, 1 is fully lit";
+    // Short labels under two small headings, so the reset arrows still fit in the panel
+    ImGui::TextDisabled("Band edges");
+    if (settings.rampChoice == 0) {
+      sliderWithBox("Edge", &settings.twoBandEdge, defaults.twoBandEdge, EDGE_MIN, EDGE_MAX, VALUE_FORMAT,
+                    edgeTip);
+    } else {
+      // Whichever edge changed here pushes the other one (see keepEdgesApart)
+      float firstBefore = settings.threeBandFirstEdge;
+      sliderWithBox("First", &settings.threeBandFirstEdge, defaults.threeBandFirstEdge,
+                    EDGE_MIN, EDGE_MAX, VALUE_FORMAT, edgeTip);
+      if (settings.threeBandFirstEdge != firstBefore) {
+        keepEdgesApart(settings, true);
+      }
+      float secondBefore = settings.threeBandSecondEdge;
+      sliderWithBox("Second", &settings.threeBandSecondEdge, defaults.threeBandSecondEdge,
+                    EDGE_MIN, EDGE_MAX, VALUE_FORMAT,
+                    "Kept at least 0.05 above the first edge,\nmoving one edge pushes the other");
+      if (settings.threeBandSecondEdge != secondBefore) {
+        keepEdgesApart(settings, false);
+      }
+    }
+    ImGui::TextDisabled("Band brightness");
+    if (settings.rampChoice == 0) {
+      sliderWithBox("Dark", &settings.twoBandDark, defaults.twoBandDark, 0.0f, 1.0f,
+                    VALUE_FORMAT, bandTip);
+      sliderWithBox("Lit", &settings.twoBandLit, defaults.twoBandLit, 0.0f, 1.0f,
+                    VALUE_FORMAT, bandTip);
+    } else {
+      sliderWithBox("Dark", &settings.threeBandDark, defaults.threeBandDark, 0.0f, 1.0f,
+                    VALUE_FORMAT, bandTip);
+      sliderWithBox("Middle", &settings.threeBandMiddle, defaults.threeBandMiddle, 0.0f, 1.0f,
+                    VALUE_FORMAT, bandTip);
+      sliderWithBox("Lit", &settings.threeBandLit, defaults.threeBandLit, 0.0f, 1.0f,
+                    VALUE_FORMAT, bandTip);
+    }
+
+    // The toon shadow is a sharp edge cut from the soft shadow
+    // The ID keeps this Threshold apart from the highlight's Threshold below.
+    ImGui::TextDisabled("Shadow");
+    ImGui::PushID("Shadow");
+    sliderWithBox("Threshold", &settings.shadowThreshold, defaults.shadowThreshold,
+                  0.05f, 0.95f, VALUE_FORMAT,
+                  "How much of the light a point must see to count as lit.\n"
+                  "Higher makes cast shadows reach further into their soft edge");
+    ImGui::PopID();
 
     // The toon highlight is a flat spot whose size follows the roughness
     ImGui::TextDisabled("Highlight");
@@ -754,6 +849,22 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     ImGui::SetItemTooltip("Dim the highlight to the ramp band it falls in, like painted toon art.\n"
                           "Off, it is one shape that ends only where the light stops reaching");
     resetArrow("Follows ramp bands", &settings.highlightFollowsRamp, defaults.highlightFollowsRamp);
+
+    // The toon ambient is the soft fill light of the stylized side
+    // The order matches TOON_AMBIENT_FLAT, TOON_AMBIENT_SKY and TOON_AMBIENT_SKY_BANDED.
+    // A short label, so its reset arrow still fits in the panel
+    ImGui::TextDisabled("Ambient");
+    ImGui::Combo("Source", &settings.toonAmbient, "Flat\0From sky\0From sky, banded\0");
+    ImGui::SetItemTooltip("Flat: the ambient color below, the same everywhere.\n"
+                          "From sky: the sky's fill light, turned and scaled by the Environment section.\n"
+                          "From sky, banded: the sky's fill light put into the ramp bands");
+    resetArrow("Source", &settings.toonAmbient, defaults.toonAmbient);
+    // The color is used only by Flat
+    // Its reset arrow stays usable, so a changed color can still be put back while it is unused.
+    ImGui::BeginDisabled(settings.toonAmbient != TOON_AMBIENT_FLAT);
+    colorBox("Ambient color", &settings.ambientColor);
+    ImGui::EndDisabled();
+    resetArrow("Ambient color", &settings.ambientColor, defaults.ambientColor);
   }
 
   // 0 is the physical version of a term and 1 the stylized one

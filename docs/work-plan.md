@@ -48,7 +48,7 @@ Finished and take your name off again.
 | Shadow map | | Finished |
 | Shadow in the ramp | | Finished |
 | Environment lighting | | Finished |
-| Toon look | | Not started |
+| Toon look | | Finished |
 | Presets and labels | | Not started |
 | Reference check | | Not started |
 | Demo and report material | | Not started |

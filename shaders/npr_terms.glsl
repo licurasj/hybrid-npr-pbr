@@ -1,10 +1,17 @@
 // Stylized side of the hybrid shader
-// Toon diffuse from a ramp image and a flat highlight whose size follows the roughness.
+// Toon diffuse in flat bands and a flat highlight whose size follows the roughness.
 
 
 // Uniforms used only by the stylized side
-uniform vec3 uAmbientColor;
-uniform sampler2D uRampTexture;     // texture unit 5, a gray ramp, 256 x 1
+uniform int uToonAmbient;           // where the toon ambient comes from, see TOON_AMBIENT_FLAT below
+uniform vec3 uAmbientColor;         // flat ambient color, linear
+uniform float uBrightestFill;       // luminance of the brightest fill light of the 9 numbers, before Intensity
+uniform vec3 uSkyLight[9];          // the sky's fill light as 9 spherical harmonics numbers
+uniform int uBandCount;             // 2 or 3 bands in the toon diffuse
+uniform float uFirstEdge;           // where the first band edge sits, 0 to 1
+uniform float uSecondEdge;          // where the second band edge sits, used only with 3 bands
+uniform vec3 uBandBrightness;       // dark, middle and lit band; with 2 bands only x and y are used
+uniform float uShadowThreshold;     // visibility where the toon shadow edge sits, 0 to 1
 uniform float uHighlightThreshold;  // where the highlight edge sits, 0 to 1
 uniform float uHighlightStrength;   // 1 is as bright as a white surface facing the light
 uniform bool uHighlightFollowsRamp; // when on, the highlight is dimmed by the ramp band it is in
@@ -20,11 +27,23 @@ const float TOON_MIN_ROUGHNESS = 0.2;
 // width is kept.
 const float MIN_EDGE_WIDTH = 1e-4;
 
+// Entries of the toon ambient menu
+// The same numbers are in src/settings.h (TOON_AMBIENT_FLAT and the others); change both together.
+const int TOON_AMBIENT_FLAT = 0;
+const int TOON_AMBIENT_SKY = 1;
+const int TOON_AMBIENT_SKY_BANDED = 2;
 
-// Shadow with a hard edge
-float shadowStylized(float vis) {
-  return step(0.5, vis);
+// Smallest brightness the banded ambient divides by
+// A black sky (or Intensity 0) would otherwise divide by 0.
+const float MIN_FILL = 1e-6;
+
+
+// Brightness of a linear color as the eye sees it, with the Rec. 709 luminance weights
+// The same weights are in src/texture.cpp, where the brightest fill light is found.
+float luminance(vec3 c) {
+  return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
+
 
 // Half width of a soft edge for the value x, about 0.7 pixels (Gustavson's aastep)
 // dFdx and dFdy are how much x changes to the next pixel across and down, so their length is the
@@ -34,24 +53,54 @@ float edgeWidth(float x) {
   return max(0.7 * length(vec2(dFdx(x), dFdy(x))), MIN_EDGE_WIDTH);
 }
 
-// Brightness of the ramp at position t, from 0 (dark end) to 1 (lit end)
-// The texture reads the image as sRGB, so the value comes out linear.
-vec3 rampLookup(float t) {
-  return texture(uRampTexture, vec2(t, 0.5)).rgb;
+// Half width of a band or toon shadow edge for the value x (Gustavson's aastep)
+// 0.7071 is half of the square root of 2, so the soft part is about 1.4 pixels wide whichever way
+// the edge runs across the screen. Like edgeWidth, this must run for every pixel.
+float softWidth(float x) {
+  return max(0.7071 * length(vec2(dFdx(x), dFdy(x))), MIN_EDGE_WIDTH);
 }
 
-// Position in the ramp for this pixel, from 0 (dark end) to 1 (lit end)
+// A step from 0 to 1 at edge, softened over w on each side
+float softStep(float edge, float x, float w) {
+  return smoothstep(edge - w, edge + w, x);
+}
+
+// Shadow with a sharp edge where the visibility crosses the threshold
+// The edge is softened over about a pixel so it does not look jagged.
+float shadowStylized(float vis) {
+  return softStep(uShadowThreshold, vis, softWidth(vis));
+}
+
+// Brightness of the bands at position t, from 0 (dark end) to 1 (lit end)
+// Each band is flat, and each edge goes from one band to the next over about 1.4 pixels.
+// w is the soft half width from softWidth, worked out by the caller.
+float bandBrightness(float t, float w) {
+  float first = softStep(uFirstEdge, t, w);
+  float second = softStep(uSecondEdge, t, w);
+  float brightness = mix(uBandBrightness.x, uBandBrightness.y, first);
+  if (uBandCount == 3) {
+    brightness = mix(brightness, uBandBrightness.z, second);
+  }
+  return brightness;
+}
+
+// Position in the bands for this pixel, from 0 (dark end) to 1 (lit end)
 // N dot L is moved from minus 1 to 1 into 0 to 1 without clamping first, so the side facing
-// away from the light still has ramp positions below 0.5.
-// The shadow moves this lookup position instead of being multiplied on afterward.
+// away from the light still has positions below 0.5.
+// The shadow moves this position instead of being multiplied on afterward.
 float rampPosition(Surface s, Light l, float shadow) {
   return (dot(s.N, l.L) * 0.5 + 0.5) * shadow;
 }
 
-// Toon diffuse: the light falls into the bands of the ramp
+// Toon diffuse: the light falls into flat bands
 // Metals keep their base color here, a black toon metal would look wrong.
-vec3 diffuseStylized(Surface s, Light l, float shadow) {
-  return s.baseColor / PI * rampLookup(rampPosition(s, l, shadow)) * l.radiance;
+// The edge width is taken from the position with the raw shadow map value vis, not with the
+// blended shadow. The toon shadow already used dFdx and dFdy for its own soft edge, and GLSL
+// leaves the change of a change (a derivative of a derivative) undefined, so it can differ
+// between graphics cards.
+vec3 diffuseStylized(Surface s, Light l, float shadow, float vis) {
+  float w = softWidth(rampPosition(s, l, vis));
+  return s.baseColor / PI * bandBrightness(rampPosition(s, l, shadow), w) * l.radiance;
 }
 
 // Toon highlight: the GGX highlight divided by its peak, cut at a threshold
@@ -95,15 +144,67 @@ vec3 specularStylized(Surface s, Light l, float shadow) {
   // like a painted toon highlight. Off, it is one clean shape that ends only at N.L = 0.
   // The band is looked up without the shadow (shadow 1), because the highlight already took the
   // shadow once above. Looking it up with the shadow would dim a soft shadow edge twice.
+  // It is worked out before the if, because softWidth compares with neighbouring pixels.
+  float position = rampPosition(s, l, 1.0);
+  float band = bandBrightness(position, softWidth(position));
   if (uHighlightFollowsRamp) {
-    highlight *= rampLookup(rampPosition(s, l, 1.0));
+    highlight *= band;
   }
   return highlight;
 }
 
-// Flat ambient color times the base color
+// Fill light in world direction n from the sky's 9 spherical harmonics numbers
+// Ramamoorthi and Hanrahan 2001: each number times its function of the direction (the paper's
+// equation 3), added up. The CPU already turned the numbers into fill light (see projectSkyLight
+// in src/texture.cpp, which has the same formula; change both together).
+// The direction is turned like every environment lookup, and Intensity scales the result. The
+// sum can dip a little below 0 opposite a very bright sun, so it is kept at 0 or more.
+vec3 skyLightAlong(vec3 n) {
+  vec3 d = environmentDirection(n);
+  vec3 light = uSkyLight[0] * 0.282095
+             + uSkyLight[1] * (0.488603 * d.y)
+             + uSkyLight[2] * (0.488603 * d.z)
+             + uSkyLight[3] * (0.488603 * d.x)
+             + uSkyLight[4] * (1.092548 * d.x * d.y)
+             + uSkyLight[5] * (1.092548 * d.y * d.z)
+             + uSkyLight[6] * (0.315392 * (3.0 * d.z * d.z - 1.0))
+             + uSkyLight[7] * (1.092548 * d.x * d.z)
+             + uSkyLight[8] * (0.546274 * (d.x * d.x - d.y * d.y));
+  return max(light, vec3(0.0)) * uEnvironmentIntensity;
+}
+
+// Toon ambient: soft fill light on the stylized side, one of three choices
+// Flat: the ambient color times the base color, the same everywhere. The environment does not
+// change it.
+// From sky: the sky's fill light from the irradiance map times the base color, like the
+// physical ambient but without its Fresnel term, its metal cut and the occlusion. Metals keep
+// their base color as in the toon diffuse, and the toon side has no occlusion.
+// From sky, banded: the sky's color in the normal direction, but its brightness is put into
+// the ramp bands. It reads the sky's 9 numbers instead of the irradiance map: their formula is
+// smooth, while the map's small sampling noise bent the band edges on slowly changing skies.
+// Position t in the bands is the fill light's brightness divided by the brightest fill light
+// of the whole sky, so the brightest direction sits at the lit end. The band brightness then
+// times that brightest fill light gives the new brightness, so the lit band is about as bright
+// as From sky in its brightest direction.
+// Rotation and Intensity act on both sky choices.
 vec3 ambientStylized(Surface s) {
-  return uAmbientColor * s.baseColor;
+  vec3 fill = readEnvironmentMap(uIrradianceMap, s.N, 0.0);
+  vec3 smoothFill = skyLightAlong(s.N);
+  float smoothBrightness = luminance(smoothFill);
+  float brightest = max(uBrightestFill * uEnvironmentIntensity, MIN_FILL);
+  // Worked out before the if, because softWidth compares with neighbouring pixels
+  float skyPosition = smoothBrightness / brightest;
+  float band = bandBrightness(skyPosition, softWidth(skyPosition));
+
+  if (uToonAmbient == TOON_AMBIENT_FLAT) {
+    return uAmbientColor * s.baseColor;
+  }
+  if (uToonAmbient == TOON_AMBIENT_SKY) {
+    return fill * s.baseColor;
+  }
+  // The sky's color with brightness 1, then given the band's brightness
+  vec3 skyColor = smoothFill / max(smoothBrightness, MIN_FILL);
+  return skyColor * band * brightest * s.baseColor;
 }
 
 // No stylized reflections yet, so moving the Reflections slider toward NPR fades them out

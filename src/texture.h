@@ -4,6 +4,8 @@
 
 #include <string>
 
+#include <glm/glm.hpp>
+
 // How a texture is read, with the OpenGL values (glTF files use the same numbers)
 // Wrap says what happens to texture coordinates outside 0 to 1: GL_REPEAT, GL_CLAMP_TO_EDGE
 // or GL_MIRRORED_REPEAT. Filter says how pixels are blended: GL_NEAREST takes the closest
@@ -19,10 +21,6 @@ struct TextureSettings {
   // GPU turns them into linear values when the shader reads them. Textures that hold data
   // (metallic-roughness, normal, occlusion) stay false and are read as they are.
   bool srgb = false;
-
-  // Smaller copies of the image for when the texture is drawn far away. A texture without them
-  // needs a min filter that does not use them, GL_NEAREST or GL_LINEAR.
-  bool mipmaps = true;
 };
 
 // All textures are stored as 8 bits per channel RGBA.
@@ -51,6 +49,10 @@ GLuint createWhiteTexture();
 // A 2048 x 1024 panorama has about as many pixels around its middle as four faces of 512.
 const int ENVIRONMENT_FACE_SIZE = 512;
 
+// Number of spherical harmonics numbers kept for the sky's fill light: 1 + 3 + 5 for orders 0, 1, 2
+// shaders/npr_terms.glsl has the same count (uSkyLight); change both together.
+const int SKY_LIGHT_COUNT = 9;
+
 // A cubemap made from an environment image, and how many mip levels it has
 // GLSL 4.10 has no function that asks a texture for its number of levels,
 // so the program keeps the count and passes it to the shaders.
@@ -62,6 +64,13 @@ struct EnvironmentMap {
   GLuint irradiance = 0;       // fill light for each normal direction
   GLuint prefiltered = 0;      // reflections, one mip level per roughness step
   int prefilteredMipCount = 0;
+  // The sky's fill light as 9 spherical harmonics numbers, one color each, made when the image is
+  // loaded (see projectSkyLight in texture.cpp). Only the banded toon ambient uses them.
+  glm::vec3 skyLight[SKY_LIGHT_COUNT] = {};
+  // Luminance of the brightest fill light those 9 numbers give in any direction, before the
+  // Intensity slider. The banded toon ambient divides by it, so the brightest direction sits at
+  // the lit end.
+  float brightestFill = 0.0f;
 };
 
 // Load a .hdr panorama (an equirectangular image: 360 degrees across, 180 degrees down)

@@ -13,7 +13,7 @@ Final project for CSCI 420 Computer Graphics at the University of Southern Calif
 > work. The sphere already uses the hybrid shader with its blend sliders and is shown as
 > PBR, Hybrid and NPR side by side. The PBR side has its real Cook-Torrance shading and the NPR
 > side its ramp diffuse and toon highlight. The PBR side is also lit by an environment image (a sky
-> behind the model, soft fill light and reflections), while the NPR ambient is still a placeholder.
+> behind the model, soft fill light and reflections), and the NPR ambient can take its light from it too.
 > The build steps have been checked on Windows; macOS and Linux are not tested yet.
 
 ## What it does
@@ -23,10 +23,12 @@ Final project for CSCI 420 Computer Graphics at the University of Southern Calif
   rendering with tone mapping. Image-based lighting from an environment image: fill light and
   reflections that blur as roughness increases (the split-sum method), with the sky drawn behind
   the model.
-- **Stylized side.** Ramp (toon) diffuse that looks up a 1D color ramp, and a hard-edged highlight
-  whose size still follows roughness.
+- **Stylized side.** Toon diffuse in flat bands (two or three, with sliders for where each band
+  starts and how bright it is), and a hard-edged highlight whose size still follows roughness.
+  All toon edges are softened over about a pixel, so at the default settings they have no
+  stair-steps.
 - **Shadows.** One shadow-mapped directional light. On the stylized side the shadow goes into the
-  ramp lookup, so shadow edges form the same bands as the shading.
+  bands, so shadow edges form the same bands as the shading.
 - **Hybrid.** One blend weight per lighting term, changeable at run time.
 - **Test materials.** Opaque textured surfaces: cloth, leather, metal trim, stone and wood.
 
@@ -113,7 +115,7 @@ with OpenGL 4.1" means the driver does not offer OpenGL 4.1; updating it usually
 | `Esc` | Quit |
 
 The control panel on the right shows the frame rate and OpenGL version, a Reset camera button,
-the light direction, intensity and ambient color, the shadows (see Shadows below), the environment (see Environment lighting
+the light direction and intensity, the shadows (see Shadows below), the environment (see Environment lighting
 below), exposure and the tone curve with two
 ticks (see Tone mapping below), the base color, metallic and roughness, the NPR shading settings
 (see below), and the blend
@@ -129,7 +131,7 @@ the digits the panel shows, and the color boxes always show red, green and blue 
 The last blend slider, Tone mapping, works the same way for the screen step described below.
 The PBR diffuse and specular are real Cook-Torrance shading, and the NPR diffuse and specular are
 the ramp shading and toon highlight described below. The PBR ambient and reflections come from
-the environment; the NPR ambient is still a placeholder and the NPR side has no reflections yet,
+the environment, and so does the NPR ambient by default (see NPR shading below); the NPR side has no reflections yet,
 so moving the Reflections slider toward NPR fades them out.
 The Shadow slider mixes the soft PBR shadow edge with the hard NPR one.
 The window opens maximized.
@@ -169,9 +171,25 @@ roughness come from the file.
 
 ### NPR shading
 
-The NPR side shades with a ramp: the brightness from the light picks a spot in a small gray image,
-so the light falls into flat bands. The Ramp menu under "NPR shading" picks two bands or three
-bands (the images are in `assets/ramps/`). The toon highlight is a flat spot whose size follows
+The NPR side shades with a ramp: the light falls into flat bands. The Ramp menu under "NPR
+shading" picks two bands or three bands, and the sliders below it, under "Band edges" and "Band
+brightness", belong to the picked ramp (each ramp keeps its own values):
+
+| Slider | Two bands | Three bands | Range |
+|---|---|---|---|
+| Band edges: Edge (two bands) or First | 0.55 | 0.55 | 0.05 to 0.95 |
+| Band edges: Second | - | 0.70 | 0.05 to 0.95, at least 0.05 above First |
+| Band brightness: Dark | 0.3 | 0.25 | 0 to 1 |
+| Band brightness: Middle | - | 0.6 | 0 to 1 |
+| Band brightness: Lit | 1.0 | 1.0 | 0 to 1 |
+
+An edge is the brightness position where one band turns into the next: 0.5 is where the light
+stops reaching, and higher moves the edge toward the light. The band numbers multiply the base
+color (1 is as bright as the PBR diffuse facing the light). The two three-band edges stay at
+least 0.05 apart: moving one of them pushes the other along. Shadow: Threshold (default 0.5,
+0.05 to 0.95) sets how much of the light a point must see to count as lit; higher makes cast
+shadows reach further into their soft edge. Band edges and the shadow edge are softened over about
+a pixel. The toon highlight is a flat spot whose size follows
 roughness through the same GGX shape the PBR highlight uses: small on smooth surfaces, large and
 dimmer on rough ones. Metals color it with their base color. Threshold moves its edge (higher makes the spot
 smaller; 0.5 puts the edge where the GGX shape has fallen to half its peak, 0 covers the whole lit
@@ -180,6 +198,22 @@ bright as a white surface facing the light). With "Follows ramp bands" ticked, a
 that reaches past a band edge dims to that band's brightness, like a painted toon highlight; off,
 it is one shape that ends only where the light stops reaching. Unlike the PBR side, NPR metals keep their base color
 in the diffuse.
+
+The NPR ambient (the soft fill light) has three choices in the Source menu under "Ambient":
+
+- **Flat**: the Ambient color (default a dark gray, 0.2) times the base color, the same everywhere.
+  The Environment section does not change it. The color picker is usable only with this choice.
+- **From sky** (the default): the sky's fill light in the direction the surface faces, times the
+  base color. It is the PBR ambient without its small Fresnel loss, without the metal cut (NPR
+  metals keep their base color) and without occlusion. Rotation and Intensity in the Environment
+  section act on it, so the Ambient blend slider mixes two fills of about the same brightness.
+- **From sky, banded**: the sky's color in that direction, but its brightness falls into the
+  ramp bands. The position in the bands is how bright the fill is there compared with the
+  brightest fill direction of the whole sky, so the brightest direction is in the lit band. It
+  uses the same band edges, band brightness and soft edges as the diffuse. For this choice the
+  sky's fill light comes from a 9-number fit of the sky (spherical harmonics, worked out when the
+  environment image loads), because it is perfectly smooth and so the band edges follow clean
+  curves.
 
 Each texture uses the UV set (first or second) and the wrap and filter settings the file gives it.
 Texture transforms (the glTF KHR_texture_transform extension) are not applied yet; the console

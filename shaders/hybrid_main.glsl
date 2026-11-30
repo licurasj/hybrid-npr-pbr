@@ -72,7 +72,7 @@ void main() {
 
   // Blend each term, 0 is physical and 1 is stylized
   float shadow = mix(shadowPhysical(vis), shadowStylized(vis), uWeightShadow);
-  vec3 diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(s, l, shadow), uWeightDiffuse);
+  vec3 diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(s, l, shadow, vis), uWeightDiffuse);
   vec3 specular = mix(specularPhysical(s, l, shadow), specularStylized(s, l, shadow), uWeightSpecular);
   vec3 ambient = mix(ambientPhysical(s), ambientStylized(s), uWeightAmbient);
   vec3 reflections = mix(reflectionsPhysical(s), reflectionsStylized(s), uWeightReflections);

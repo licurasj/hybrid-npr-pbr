@@ -21,10 +21,8 @@ GLuint createTexture(const unsigned char* pixels, int width, int height, const T
   glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 
   // Smaller copies of the image for when the texture is far away
-  // They are made whenever the settings ask for them, even if the filter below does not use them.
-  if (settings.mipmaps) {
-    glGenerateMipmap(GL_TEXTURE_2D);
-  }
+  // They are made every time, even if the filter below does not use them.
+  glGenerateMipmap(GL_TEXTURE_2D);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, settings.minFilter);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, settings.magFilter);
 
@@ -142,6 +140,102 @@ static glm::vec3 samplePanorama(const float* pixels, int width, int height, glm:
 }
 
 
+// Fill light of the sky as 9 numbers: a spherical harmonics fit
+// From Ramamoorthi and Hanrahan 2001, "An Efficient Representation for Irradiance Environment
+// Maps". Fill light changes slowly with the direction, so 9 smooth functions describe it to
+// about 1 % on average (the paper). The banded toon ambient uses this smooth formula instead of
+// the irradiance map, whose small sampling noise bent its band edges.
+
+// The 9 functions at direction d (the paper's equation 3), in the order
+// Y00, Y1-1, Y10, Y11, Y2-2, Y2-1, Y20, Y21, Y22
+// shaders/npr_terms.glsl has the same formula in skyLightAlong; change both together.
+static void skyLightBasis(glm::vec3 d, float basis[SKY_LIGHT_COUNT]) {
+  basis[0] = 0.282095f;
+  basis[1] = 0.488603f * d.y;
+  basis[2] = 0.488603f * d.z;
+  basis[3] = 0.488603f * d.x;
+  basis[4] = 1.092548f * d.x * d.y;
+  basis[5] = 1.092548f * d.y * d.z;
+  basis[6] = 0.315392f * (3.0f * d.z * d.z - 1.0f);
+  basis[7] = 1.092548f * d.x * d.z;
+  basis[8] = 0.546274f * (d.x * d.x - d.y * d.y);
+}
+
+// Fill light in direction d from the 9 numbers: each number times its function, added up
+// The sum can dip a little below 0 opposite a very bright sun, so it is kept at 0 or more.
+static glm::vec3 skyLightAlong(const glm::vec3 skyLight[SKY_LIGHT_COUNT], glm::vec3 d) {
+  float basis[SKY_LIGHT_COUNT];
+  skyLightBasis(d, basis);
+  glm::vec3 light(0.0f);
+  for (int i = 0; i < SKY_LIGHT_COUNT; i++) {
+    light += skyLight[i] * basis[i];
+  }
+  return glm::max(light, glm::vec3(0.0f));
+}
+
+// Fit the 9 numbers to a panorama, so they give its fill light
+// First the light coming in is fitted (the paper's equation 10 as a sum): every pixel adds its
+// color times each function in its direction, times the part of the sphere it covers. A pixel in
+// a row at angle theta from straight up covers (pi / height) * (2 pi / width) * sin(theta), less
+// toward the top and bottom. Colors are lowered to the 16-bit float limit first, like the
+// cubemap, so the fit sees the same sky as the irradiance map.
+// Then the numbers of order l are multiplied by A_l (equation 9: pi, 2 pi / 3 and pi / 4), which
+// turns light coming in into fill light, and divided by pi, because the irradiance map stores
+// fill light / pi too.
+static void projectSkyLight(const float* pixels, int width, int height, glm::vec3 skyLight[SKY_LIGHT_COUNT]) {
+  const float PI = 3.14159265f;
+  for (int i = 0; i < SKY_LIGHT_COUNT; i++) {
+    skyLight[i] = glm::vec3(0.0f);
+  }
+  float basis[SKY_LIGHT_COUNT];
+  for (int y = 0; y < height; y++) {
+    // theta is the same for the whole row, so its sine and cosine are worked out once per row
+    float theta = PI * (y + 0.5f) / height;
+    float sinTheta = std::sin(theta);
+    float cosTheta = std::cos(theta);
+    float solidAngle = (PI / height) * (2.0f * PI / width) * sinTheta;
+    for (int x = 0; x < width; x++) {
+      // The direction samplePanorama reads this pixel in
+      float phi = 2.0f * PI * ((x + 0.5f) / width - 0.5f);
+      glm::vec3 d(sinTheta * std::cos(phi), cosTheta, sinTheta * std::sin(phi));
+      const float* p = pixels + 3 * (y * width + x);
+      glm::vec3 color = glm::min(glm::vec3(p[0], p[1], p[2]), glm::vec3(HALF_FLOAT_MAX));
+      skyLightBasis(d, basis);
+      for (int i = 0; i < SKY_LIGHT_COUNT; i++) {
+        skyLight[i] += color * basis[i] * solidAngle;
+      }
+    }
+  }
+  // A_l / pi is 1 for order 0 (number 0), 2 / 3 for order 1 (numbers 1 to 3) and 1 / 4 for
+  // order 2 (numbers 4 to 8)
+  for (int i = 0; i < SKY_LIGHT_COUNT; i++) {
+    float factor = (i == 0) ? 1.0f : (i < 4) ? 2.0f / 3.0f : 0.25f;
+    skyLight[i] *= factor;
+  }
+}
+
+// Luminance of the brightest fill light the 9 numbers give
+// It is checked in the pixel directions of a cube with 32 x 32 pixels per face, which is plenty
+// for a formula this smooth. Turning the sky does not change the brightest value.
+// The weights are the Rec. 709 luminance weights, the same as luminance() in npr_terms.glsl.
+static float brightestSkyLight(const glm::vec3 skyLight[SKY_LIGHT_COUNT]) {
+  const int size = 32;
+  float brightest = 0.0f;
+  for (int f = 0; f < 6; f++) {
+    for (int row = 0; row < size; row++) {
+      for (int column = 0; column < size; column++) {
+        float a = 2.0f * (column + 0.5f) / size - 1.0f;
+        float b = 2.0f * (row + 0.5f) / size - 1.0f;
+        glm::vec3 light = skyLightAlong(skyLight, cubeFaceDirection(f, a, b));
+        float luminance = 0.2126f * light.r + 0.7152f * light.g + 0.0722f * light.b;
+        brightest = glm::max(brightest, luminance);
+      }
+    }
+  }
+  return brightest;
+}
+
+
 // Load a .hdr panorama and turn it into a cubemap
 EnvironmentMap loadEnvironmentMap(const std::string& path, int faceSize) {
   EnvironmentMap map;
@@ -182,6 +276,10 @@ EnvironmentMap loadEnvironmentMap(const std::string& path, int faceSize) {
     glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, GL_RGBA16F, faceSize, faceSize, 0, GL_RGB, GL_FLOAT,
                  face.data());
   }
+
+  // The 9 numbers of the sky's fill light, while the panorama is still in memory
+  projectSkyLight(pixels, width, height, map.skyLight);
+  map.brightestFill = brightestSkyLight(map.skyLight);
   stbi_image_free(pixels);
 
   // Smaller copies of each face, each one averaging 2 x 2 pixels of the one before, down to 1 x 1
@@ -198,6 +296,7 @@ EnvironmentMap loadEnvironmentMap(const std::string& path, int faceSize) {
 
   std::printf("  Environment %s: %d x %d, cube faces %d x %d, %d levels, brightest value %.0f\n",
               path.c_str(), width, height, faceSize, faceSize, map.mipCount, brightest);
+  std::printf("  Brightest fill light (9-number fit): %.3f\n", map.brightestFill);
   return map;
 }
 
@@ -212,6 +311,12 @@ EnvironmentMap createPlainEnvironmentMap(float value) {
     glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, GL_RGBA16F, 1, 1, 0, GL_RGB, GL_FLOAT, color);
   }
   map.mipCount = 1;
+
+  // The 9 numbers of an even gray sky, fitted to a small panorama of that gray
+  std::vector<float> plain(64 * 32 * 3, value);
+  projectSkyLight(plain.data(), 64, 32, map.skyLight);
+  map.brightestFill = brightestSkyLight(map.skyLight);
+
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);

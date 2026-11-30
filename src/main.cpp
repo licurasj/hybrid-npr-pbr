@@ -48,10 +48,6 @@ std::vector<std::string> fragmentFiles = { "common.glsl", "environment.glsl", "p
 // The sky's fragment shader is joined the same way, so it reads the environment like the model does
 std::vector<std::string> skyFragmentFiles = { "environment.glsl", "skybox.frag" };
 
-// Ramp images in assets/ramps, in the same order as the ramp menu in the panel
-const int RAMP_COUNT = 2;
-const char* RAMP_FILES[RAMP_COUNT] = { "two-band.png", "three-band.png" };
-
 // Environment images in assets/environments, in the same order as the environment menu in the panel
 // All five are from Poly Haven, see assets/CREDITS.md.
 const int ENVIRONMENT_COUNT = 5;
@@ -79,8 +75,6 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
                    GLuint emptyVertexArray);
 
 // Textures
-// Load a ramp image of the stylized diffuse, or a white one if the file cannot be read
-GLuint loadRampTexture(const std::string& path);
 // Load an environment image, or a plain gray environment if the file cannot be read
 EnvironmentMap loadEnvironment(const std::string& path);
 
@@ -221,29 +215,6 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
 
 
 // Textures
-
-// Load a ramp image of the stylized diffuse
-// The ramp is read with GL_NEAREST so the bands keep hard edges, and clamped at its ends so the
-// lit end never blends into the dark end. It has no mipmaps, they would blur the bands far away.
-// The image holds colors painted by eye, so it is read as sRGB like a base color texture.
-GLuint loadRampTexture(const std::string& path) {
-  TextureSettings rampSettings;
-  rampSettings.wrapS = GL_CLAMP_TO_EDGE;
-  rampSettings.wrapT = GL_CLAMP_TO_EDGE;
-  rampSettings.minFilter = GL_NEAREST;
-  rampSettings.magFilter = GL_NEAREST;
-  rampSettings.srgb = true;
-  rampSettings.mipmaps = false;
-
-  GLuint texture = loadTextureFile(path, rampSettings);
-  if (texture == 0) {
-    // A missing ramp leaves the stylized diffuse lit evenly instead of black
-    std::printf("The stylized diffuse uses a plain white ramp instead\n");
-    texture = createWhiteTexture();
-  }
-  return texture;
-}
-
 
 // Load an environment image as a cubemap
 // A missing or broken file leaves a plain gray environment, so the model is still lit a little.
@@ -474,12 +445,6 @@ int main(int argc, char** argv) {
     settings.modelChoice = (int)modelPaths.size() - 1;
   }
 
-  // The ramp images of the stylized diffuse, in the order of the ramp menu
-  GLuint rampTextures[RAMP_COUNT];
-  for (int i = 0; i < RAMP_COUNT; i++) {
-    rampTextures[i] = loadRampTexture(assetFolder + "ramps/" + RAMP_FILES[i]);
-  }
-
   // The sphere and the sphere grid stay loaded the whole time, a model file only while it is shown
   Model sphere = createSphereModel();
   Model sphereGrid = createSphereGridModel();
@@ -675,7 +640,7 @@ int main(int argc, char** argv) {
 
     // The scene is drawn in strips, one per view of the view mode
     drawScene(program, skyProgram, lineProgram, *shownModel, ground, shadowMap,
-              rampTextures[settings.rampChoice], environment, brdfLookupTable, skyCube, grid, axes, camera,
+              environment, brdfLookupTable, skyCube, grid, axes, camera,
               settings, sceneWidth, height);
 
     // Draw the HDR picture onto the window with the tone mapping pass
@@ -697,7 +662,6 @@ int main(int argc, char** argv) {
   deleteModel(sphereGrid);
   deleteModel(ground);
   deleteModel(fileModel);
-  glDeleteTextures(RAMP_COUNT, rampTextures);
   deleteEnvironmentMap(environment);
   glDeleteTextures(1, &brdfLookupTable);
   deleteMesh(skyCube);

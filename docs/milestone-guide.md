@@ -478,30 +478,44 @@ the sphere from a menu.
 ## Ramp diffuse and stylized highlight (NPR)
 
 **What gets done.** The real stylized diffuse and specular replace the stand-ins from the term
-skeleton. The diffuse falls into flat color bands read from a ramp image, and the highlight is a
-flat spot whose size follows roughness through the same GGX shape the PBR highlight uses.
+skeleton. The diffuse falls into flat bands of brightness, and the highlight is a flat spot whose
+size follows roughness through the same GGX shape the PBR highlight uses.
 
-**Files.** `shaders/npr_terms.glsl`, `src/main.cpp` (loads the ramps), `src/texture.h` and
-`src/texture.cpp` (a texture can skip mipmaps), `src/renderer.cpp` (binds the ramp),
-`src/settings.h`, `src/ui.cpp`, `assets/ramps/`, `assets/CREDITS.md`.
+The first version read the bands from two small ramp images (256 x 1 PNGs). In Toon look the
+images were replaced by bands worked out in the shader, so their edges and brightness could get
+sliders and soft edges. This section describes the shader bands.
+
+**Files.** `shaders/npr_terms.glsl`, `src/renderer.cpp` (sets the band uniforms),
+`src/settings.h`, `src/ui.cpp`.
 
 **How.**
 
-1. Ramp images: `assets/ramps/two-band.png` (0.3, then 1.0 from t = 0.55) and
-   `assets/ramps/three-band.png` (0.25, then 0.6 from t = 0.55, then 1.0 from t = 0.75). Both are
-   256 x 1 gray PNGs. The numbers are linear brightness, stored sRGB-encoded in the image (bytes
-   149 and 255; 137, 203 and 255), so the shader reads back 0.3 and so on.
-2. Ramp texture: loaded through `loadTextureFile` with `GL_SRGB8_ALPHA8` (`srgb = true`), wrap
-   `GL_CLAMP_TO_EDGE` on both axes, `GL_NEAREST` for both filters, and no mipmaps
-   (`mipmaps = false`). It is bound on texture unit 5 every frame, together with the sampler
-   uniform `uRampTexture`, so a shader reload with `R` keeps it. A ramp file that cannot be read
-   is replaced by a white texture and the console says so.
+1. Bands: two ramps, picked in the Ramp menu. Each keeps its own values in `Settings`:
+   - Two bands: dark 0.3, then lit 1.0 from the edge at t = 0.55.
+   - Three bands: dark 0.25, then 0.6 from the first edge at t = 0.55, then 1.0 from the second
+     edge at t = 0.70.
+
+   The brightness numbers are linear and multiply the base color. The renderer sends the picked
+   ramp as `uBandCount` (2 or 3), `uFirstEdge`, `uSecondEdge` and `uBandBrightness` (dark, middle,
+   lit; with two bands the second number is the lit band).
+2. `bandBrightness(t, w)` turns a position into a brightness:
+   - `first = softStep(uFirstEdge, t, w)`, `second = softStep(uSecondEdge, t, w)`
+   - `b = mix(dark, next, first)`, and with three bands `b = mix(b, lit, second)`
+   - `softStep(e, x, w) = smoothstep(e - w, e + w, x)`, and the caller gets the soft half width
+     from `softWidth(x) = max(0.7071 * length(vec2(dFdx(x), dFdy(x))), 0.0001)`, Gustavson's
+     `aastep`: each edge goes from one band to the next over about 1.4 pixels on screen,
+     whichever way it runs.
+   - `softWidth` runs for every pixel, before any `if`, because `dFdx` and `dFdy` compare with
+     neighbouring pixels.
 3. `diffuseStylized` (Lake et al. 2000; the `N.L * 0.5 + 0.5` remap is Valve's Half Lambert,
    used this way in Team Fortress 2):
    - `t = (dot(N, L) * 0.5 + 0.5) * shadow`, with N.L not clamped, so the side facing away from
-     the light uses the part of the ramp below 0.5
-   - `rampLookup(t) = texture(uRampTexture, vec2(t, 0.5)).rgb`
-   - `result = base / pi * rampLookup(t) * radiance`
+     the light has positions below 0.5
+   - `result = base / pi * bandBrightness(t, w) * radiance`, with `w = softWidth(t_raw)`, where
+     `t_raw` is the same position worked out with the raw shadow map value `vis` instead of the
+     toon shadow. The toon shadow already used `dFdx` and `dFdy` for its own soft edge, and GLSL
+     4.10 (section 8.10.1) leaves a derivative of a derivative undefined, so it could differ
+     between graphics cards. Where nothing is in shadow the two positions are the same.
 
    The base color is used as it is, also for metals. The shadow only changes `t`, which is what
    Shadow in the ramp needs later.
@@ -523,27 +537,33 @@ flat spot whose size follows roughness through the same GGX shape the PBR highli
      It is 0 where N.L <= 0 (light behind the surface) and fades in over about 1.4 pixels, so the
      highlight does not end in a jagged arc where it meets the dark side.
    - `result = mask * fade * uHighlightStrength * (1 - roughness) / pi * tint * radiance * shadow`
-   - If "Follows ramp bands" is ticked, `result *= rampLookup(N.L * 0.5 + 0.5)`, the ramp band
+   - If "Follows ramp bands" is ticked, `result *= bandBrightness(N.L * 0.5 + 0.5)`, the band
      the diffuse has at this pixel when nothing shadows it. The shadow is left out of this lookup
      because `result` already took it once (see "Shadow in the ramp").
    - `dFdx` and `dFdy` are undefined inside an `if` that only some pixels take, so they come first.
-     The only `if` is on the "Follows ramp bands" uniform, which is the same for every pixel.
+     The band for "Follows ramp bands" is also worked out before its `if`.
 5. Why the highlight grows with roughness: the mask is on where
    `(N.H)^2 >= (1 - a^2 / sqrt(T)) / (1 - a^2)`. A larger `a` lowers the right side. With
    T = 0.5 the edge sits this far from the center (angle between N and H): 0.37 degrees at
    roughness 0.1 (without the floor, so never used), 1.5 at the 0.2 floor (the smallest spot),
    3.3 at 0.3, 9.6 at 0.5, 21 at 0.7 and 63 at 0.9. At roughness 1 the mask covers the whole lit
    side, but the brightness `(1 - roughness)` is 0 there, so nothing shows.
-6. Panel, under "NPR shading": Ramp (Two bands, Three bands), and for the highlight Threshold
+6. Panel, under "NPR shading": Ramp (Two bands, Three bands), the band sliders of the picked ramp
+   (see Toon look), the toon shadow Threshold, and for the highlight Threshold
    (default 0.5), Strength (default 1) and the "Follows ramp bands" tick (default off). Like every
    control in the panel, each has a reset arrow while it differs from its default, and while
    anything in the section differs, the section header has one that resets the whole section.
 
 **Choices and why** (for the slides):
 
-- **Ramp image instead of bands in code.** Rounding N.L to steps or cutting it with smoothstep
-  fixes the bands in the shader. With an image, the number, position and color of the bands
-  change by swapping a file. This is the method of Lake et al. and of Team Fortress 2.
+- **Bands in the shader instead of a ramp image.** Lake et al. and Team Fortress 2 read the bands
+  from an image, and so did our first version. lilToon, the Unity Toon Shader, MToon and Roystan's
+  toon shader work the bands out in the shader from an edge position and a width. We switched in
+  Toon look: the edges and brightness become a few numbers that sliders (and later presets) can
+  change, and each edge can be softened by exactly about a pixel. With an image, the edge is
+  either one texel hard or smeared over a width that depends on how fast the light changes, and
+  a screen-steady soft edge would need a second image and two reads. What we give up: gradients
+  inside a band. Colored bands can come later as one color per band.
 - **`N.L * 0.5 + 0.5` instead of `max(N.L, 0)`.** Lake et al. clamp N.L, which gives the whole
   dark side one value, so no band can sit past the line between light and dark and a cast shadow
   could not look different from the dark side. The remap keeps that line at t = 0.5. Valve squares
@@ -557,9 +577,8 @@ flat spot whose size follows roughness through the same GGX shape the PBR highli
 - **Band values and edges.** Our own picks. The first edge at t = 0.55 (N.L = 0.1, about 84
   degrees from the light) sits a little inside the PBR terminator, so the shadow map's unreliable
   zone later falls in the dark band. Gray ramps keep the base color readable.
-- **Nearest, clamp to edge, no mipmaps.** Nearest keeps each edge one texel sharp; linear would
-  soften it a little. Repeat wrap would let the lit end bleed into the dark end near t = 1, and
-  mipmaps would blur the bands far away.
+- **Band edges with `aastep`.** The same soft edge as the highlight, so all toon edges look
+  alike. The second three-band edge moved from 0.75 to 0.70 in Toon look, see there.
 - **Metals keep their base color in the toon diffuse.** Physically a metal has no diffuse color,
   but a black toon metal looks wrong. The metal look comes from the tinted highlight instead.
 - **GGX over its peak, cut at a threshold.** The usual toon highlight cuts Blinn-Phong, whose size
@@ -906,13 +925,13 @@ needs work).
 
 **How.**
 
-1. `shadowStylized(vis) = step(0.5, vis)`: a pixel counts as lit when its filtered visibility,
-   the average of the 9 shadow map compare reads (each read can itself be a blend of neighbouring
-   texels), is at least 0.5. The edge is one pixel hard (no smoothing yet), and there is no
-   threshold slider. A soft edge about a pixel wide and a threshold could come with the band
-   sliders in Toon look.
-2. The ramp lookup from ramp shading already multiplies `t` by the shadow,
-   `t = (N.L * 0.5 + 0.5) * shadow`, so a shadowed pixel reads the dark end of the ramp. Nothing
+1. `shadowStylized(vis) = softStep(uShadowThreshold, vis)`: a pixel counts as lit when its
+   filtered visibility, the average of the 9 shadow map compare reads (each read can itself be a
+   blend of neighbouring texels), is above the threshold (default 0.5). The first version used
+   `step(0.5, vis)`, a one-pixel hard edge; Toon look softened it over about 1.4 pixels with the
+   same `softStep` as the band edges and added the Threshold slider (0.05 to 0.95).
+2. The band function from ramp shading gets `t` already multiplied by the shadow,
+   `t = (N.L * 0.5 + 0.5) * shadow`, so a shadowed pixel lands in the darkest band. Nothing
    is multiplied on afterward. This is the same idea the common toon shaders use (Unity Toon
    Shader, lilToon, MToon and Roystan's toon shader all multiply the shadow into the Lambert term
    before the band step). Because the toon shadow is 0 or 1, a shadowed pixel gets `t = 0` and the
@@ -929,8 +948,8 @@ needs work).
      shows, try a higher Bias before anything else.
    - Front-face culling in the shadow pass is not used: it breaks open meshes such as leaves,
      hair cards and the floor, which have no back side to draw.
-   - The ramps' first edge sits at t = 0.55 (N.L = 0.1), a little above 0.5, so the unreliable
-     zone where the surface turns away from the light is already in the dark band.
+   - The first edge sits at t = 0.55 by default (N.L = 0.1), a little above 0.5, so the
+     unreliable zone where the surface turns away from the light is already in the dark band.
    - Good to know: in the Hybrid view even a faint dip in the soft shadow next to the terminator
      (visibility about 0.99) pushes a pixel just above a band edge into the darker band, so single
      dark dots can show along the edge. The pure Toon view does not show these, because the step
@@ -939,9 +958,10 @@ needs work).
      band in the Hybrid view wherever the shadow changes a little near an edge (inside a soft
      shadow edge, for example). If dots come back on a model, try a higher Bias first.
    - Also good to know: with the three-band ramp and the light at its default height (pitch 30),
-     the flat ground sits exactly on the second band edge (t = 0.75), so in the Hybrid view the
-     ground inside a soft shadow edge can flip between the two upper bands. We left this for the
-     band sliders in Toon look, where the edges can be moved.
+     the flat ground has t = 0.75. The first three-band ramp had its second edge exactly there, so
+     in the Hybrid view the ground just inside a soft shadow edge dropped a band at the smallest
+     dip. Toon look moved the default second edge to 0.70, which fixed it (see there). Moving an
+     edge slider onto the ground's t brings it back.
 
 **What the shadow slider means.** This is decided: the Shadow slider blends the edge from soft
 (PBR) to hard (toon), and the shadow inside the ramp lookup is part of the toon diffuse, so it
@@ -1069,7 +1089,9 @@ speckles in the sunny sky.
   per pixel and reads the sharp image, so a small sun can be missed or hit; ours takes 2048 and
   reads a blur that matches each sample's share.
 - **Irradiance cubemap instead of spherical harmonics** (a handful of numbers describing very soft
-  light). Khronos uses the cubemap too, and it is easier to explain and check.
+  light). Khronos uses the cubemap too, and it is easier to explain and check. (Later the
+  banded toon ambient got a spherical harmonics fit of its own, see "Toon look"; the physical side
+  still uses the cubemap.)
 - **Sizes.** 512 per face for the sky and the prefiltered map keeps the mirror as sharp as the
   sky (Khronos uses 256, which would halve it). 6 levels give roughness steps of 0.2 (Khronos: 5
   levels, steps of 0.25). Irradiance 32 x 32, as LearnOpenGL; it is very smooth anyway.
@@ -1108,17 +1130,149 @@ speckles in the sunny sky.
 **What gets done.** The toon side's ambient light, smooth band edges, and sliders for where each
 band starts.
 
-**Files.** `shaders/npr_terms.glsl`, `shaders/hybrid_main.glsl`, `src/settings.h`, `src/ui.cpp`.
+**Files.** `shaders/npr_terms.glsl`, `src/settings.h`, `src/ui.cpp`, `src/renderer.cpp`,
+`src/renderer.h`, `src/main.cpp` (the ramp image loading is gone), `src/texture.cpp`,
+`src/texture.h`. The two ramp images and their lines in `assets/CREDITS.md` were removed.
 
-**How.** This is an outline. The details get filled in here when the part is built.
+**How.**
 
-1. Ambient: a switch with three choices. Flat is `uAmbientColor * s.baseColor` with a color
-   picker (`ImGui::ColorEdit3`). From sky uses the sky's diffuse light from Environment lighting.
-   The third one puts that sky light through the ramp bands.
-2. Band edges: soften each edge by about a pixel so it has no stair-steps, the same way the toon
-   highlight edge is done. The toon shadow edge gets the same treatment.
-3. Band sliders: sliders that move where each band starts, for the two-band and the three-band
-   ramp.
+1. Ambient: a menu under "NPR shading", heading "Ambient", label "Source" (short so its reset
+   arrow fits), with three choices, sent as the
+   `uToonAmbient` uniform; `ambientStylized(s)` in `npr_terms.glsl` works out all three.
+   - Flat: `uAmbientColor * s.baseColor`. The Ambient color picker moved here from the Light
+     section (default 0.2 gray) and is usable only with Flat. Intensity does not act on it.
+   - From sky (default): `readEnvironmentMap(uIrradianceMap, s.N, 0.0) * s.baseColor`, so
+     Rotation and Intensity act on it. It is the physical ambient minus three factors: no Fresnel
+     term, no `(1 - metallic)` (toon metals keep their base color) and no occlusion. Because the
+     two fills are about as bright, the Ambient blend slider moves smoothly between them.
+   - From sky, banded: the sky's color along N (the fill divided by its luminance) times the
+     band brightness at `t_sky = lum(fill) / brightest`, times `brightest`. Here the fill comes
+     from a 9-number fit of the sky (below), not from the irradiance map. `brightest` is the
+     luminance of the brightest fill the fit gives in any direction, times Intensity, so the
+     brightest direction sits in the lit band and is about as bright there as From sky. The
+     bands come from `bandBrightness(t_sky, w)`, the same edges, brightness and soft edges as the
+     diffuse. Our own construction.
+   - Why a fit: the irradiance map is made by sampling, and each of its pixels carries a small
+     error. That is invisible in From sky, but on a slowly changing sky (the partly cloudy one) a
+     tiny error moves a band edge a long way, so the banded edges came out kinked. A bigger map
+     made it worse (finer wiggles). A spherical harmonics fit (Ramamoorthi and Hanrahan 2001,
+     "An Efficient Representation for Irradiance Environment Maps") describes the fill light
+     with 9 smooth functions of the direction, so the edges follow smooth curves. The paper gives
+     an average error under 1 % for real skies.
+   - The fit, in `texture.cpp`, runs once when the panorama is loaded (startup and environment
+     switch; R does not reload the image, so the numbers stay right). `projectSkyLight` adds up
+     every panorama pixel's color times each of the 9 functions (the paper's equation 3) times
+     the part of the sphere the pixel covers, `(pi / height)(2 pi / width) sin(theta)` (its
+     equation 10 as a sum), with colors capped at the 16-bit float limit like the cubemap. Then
+     order 0, 1 and 2 are multiplied by A_l / pi = 1, 2/3 and 1/4 (equation 9 gives A_l = pi,
+     2 pi / 3, pi / 4; the / pi matches the irradiance map, which stores fill light / pi).
+     `brightestSkyLight` evaluates the fit in the 6 x 32 x 32 pixel directions of a small cube
+     and keeps the largest luminance in `EnvironmentMap::brightestFill`. The plain gray fallback
+     sky gets its numbers from a small 64 x 32 gray panorama.
+   - The shader's `skyLightAlong(N)` sums the 9 numbers (`uSkyLight[9]`) times the same functions
+     along `environmentDirection(N)`, so Rotation turns it like every other lookup, then
+     multiplies by Intensity. A sum slightly below 0 (possible opposite a very bright sun) is
+     kept at 0. Luminance uses the Rec. 709 weights (0.2126, 0.7152, 0.0722) on both sides.
+   - If the irradiance map could not be built, the renderer sends Flat instead, the same way the
+     environment Method falls back to Simple. From sky always reads the irradiance map,
+     whichever Method is picked.
+2. Band edges: the ramp images are gone and the bands are worked out in the shader
+   (`bandBrightness(t, w)` in `npr_terms.glsl`, see "Ramp diffuse and stylized highlight"). Each
+   edge is `softStep(edge, t, w) = smoothstep(edge - w, edge + w, t)` with
+   `w = 0.7071 * length(vec2(dFdx(x), dFdy(x)))` (Gustavson's aastep), so it goes from one band
+   to the next over about 1.4 pixels in every direction, like the highlight edge. For the
+   diffuse, `x` is `t` worked out with the raw shadow map value instead of the toon shadow (see
+   item 3 there: GLSL leaves a derivative of a derivative undefined); for the highlight and the
+   banded ambient it is their own position. The toon shadow is `softStep(threshold, visibility, w)`
+   with `w` from the visibility, the same soft edge. On flat ground under the sun `t` is
+   the same everywhere, so `w` is tiny there and the ground is either fully in a band or not.
+   The first version took the diffuse's `w` from `t` itself, toon shadow included. Where the cast
+   shadow crosses the dark side just past the terminator, `t` jumps from about 0.45 to 0 between
+   two pixels, so `w` got large there and a few pixels on that line picked up a little of the
+   next band: a faint dotted line in a close-up. Taking `w` from the raw shadow map value
+   removed those dots as well (in our captures they dropped to the same few lone pixels the PBR
+   view has), and the shadow edges kept their soft look.
+3. Band sliders, under "NPR shading", for the ramp picked in the Ramp menu (each ramp keeps its own
+   values; defaults in `settings.h`):
+
+   | Slider | Two bands | Three bands | Range |
+   |---|---|---|---|
+   | Band edges: Edge (two bands) or First | 0.55 | 0.55 | 0.05 to 0.95 |
+   | Band edges: Second | - | 0.70 | 0.05 to 0.95, at least 0.05 above First |
+   | Band brightness: Dark | 0.3 | 0.25 | 0 to 1 |
+   | Band brightness: Middle | - | 0.6 | 0 to 1 |
+   | Band brightness: Lit | 1.0 | 1.0 | 0 to 1 |
+   | Shadow: Threshold | 0.5 | 0.5 | 0.05 to 0.95 |
+
+   The labels are short and sit under small headings so the reset arrows fit in the panel.
+
+   The two three-band edges stay at least 0.05 apart, so the middle band never disappears. The
+   edge you move stays where you put it and pushes the other one: dragging First up pushes
+   Second up, and dragging Second below First, or its reset arrow putting it back below First,
+   pushes First down. So First can go up to 0.90 and Second down to 0.10, and Second's reset
+   arrow always gives 0.70. The second three-band edge was 0.75 in the first ramp image; 0.70 keeps it off the
+   ground's t = 0.75 at the default light height, so the Hybrid view no longer drops the ground a
+   band at the smallest shadow dip. Each slider has its reset arrow, and the section reset covers
+   them all.
+
+   Good to know: an edge below 0.5 puts part of the side facing away from the light into a
+   lighter band. The sphere's own shadow from the shadow map also starts there, so the line where
+   that shadow begins becomes a band edge, and it shows the shadow map's stair-steps (each step
+   is a shadow map texel). With the edges at 0.5 or above that line stays inside the dark band.
+
+   Under "Ambient" in the same section: Source (Flat / From sky / From sky, banded, default
+   From sky) and Ambient color (default 0.2 gray, used by Flat only). Both have reset arrows and
+   are in the section reset.
+4. Checking the NPR view against Hybrid: with every blend slider at 1 (Tone mapping too) the
+   Hybrid view runs the same shader with the same numbers as the NPR view, so the two should
+   match. They do, except for a handful of pixels (about 20 on the sphere and 100 on the sphere
+   grid at 4K, almost all off by one step out of 255, a few by up to 7) along the outlines of the
+   spheres and the grid lines. These come from where the view sits on the screen, not from the
+   shading: the same view drawn at the same place (view mode "Hybrid" alone against "NPR" alone)
+   is identical to the last pixel, and PBR against Hybrid with every slider at 0 shows the same
+   kind of pixels. When the scene width can not be split into three equal strips, one strip is
+   a pixel wider than the others, so its view is a tiny bit wider too and more pixels differ
+   (at a scene width of 3271 the strips are 1090, 1090 and 1091 pixels). Most likely the graphics card turns each corner position into a screen
+   position by adding the view's left edge, and that sum rounds a tiny bit differently at a
+   different left edge, so a few pixels right on an edge get a slightly different share of the
+   triangle. Nothing to fix: it is below what the eye can see.
+
+**Choices and why** (for the slides):
+
+- **Bands worked out in the shader, not read from an image.** See "Ramp diffuse and stylized
+  highlight". It is what makes the edge and brightness sliders cheap: a few uniforms instead of
+  rebuilding an image, and each edge can be softened by exactly about a pixel.
+- **Gustavson's `aastep` for every band edge and the toon shadow edge.** The same soft edge the
+  toon highlight already had, so all toon edges look alike. It is about 1.4 pixels wide in every
+  direction at any distance. The highlight uses 0.7, the number in Gustavson's original listing,
+  and the bands use 0.7071 (half the square root of 2), the number in the glsl-aastep code. They
+  differ by 1 %, which does not show; the highlight kept the number it was checked with in Ramp
+  shading. A fixed width in `t` (how the Unity Toon Shader, MToon and Roystan's
+  shader do it) gets blurry up close and jagged far away; `fwidth` gives 2 to 2.8 pixels. We left
+  out an extra "softness" slider to keep the panel small.
+- **Shadow Threshold slider, default 0.5.** 0.5 is the middle of the soft PBR shadow edge, so the
+  toon edge sits where the eye sees the PBR edge. The slider lets the toon shadow grow or shrink
+  inside that edge, the same idea as lilToon's and the Unity Toon Shader's shadow border.
+- **Second three-band edge 0.70 instead of 0.75.** Our own pick, checked by capture. At the default
+  light height the flat ground has `t = 0.75`, so an edge exactly there flipped the ground between
+  two bands at the smallest dip in the shadow.
+- **Each ramp keeps its own edges and brightness.** Switching between two and three bands keeps
+  what you set for each, and presets can store either.
+- **From sky as the default ambient.** The PBR ambient is the sky's fill light, so with the toon
+  ambient from the same sky the Ambient blend slider mixes two fills of about the same brightness
+  ("Keeping the two sides comparable" in the architecture overview). Flat, one color everywhere,
+  is the usual toon ambient and was ours until now, so it stays as a choice. It looks the most like
+  a cartoon but does not follow the environment at all.
+- **From sky, banded.** Our own construction: it keeps the sky's color but puts its brightness
+  into the same bands as the diffuse, so the fill light also comes in flat steps. Dividing by the
+  brightest fill of the whole sky puts the brightest direction in the lit band on any sky, bright
+  or dark.
+- **A 9-number fit for the banded ambient only.** The fit is smooth, so its band edges are clean
+  curves; the irradiance map's small sampling error bent them. The fit smooths away a little detail
+  the map keeps, which is why From sky and the PBR side keep reading the map, so the realistic view
+  did not change. The fit itself is the standard one from Ramamoorthi and Hanrahan 2001, a common
+  way to store fill light in games.
+- **Rec. 709 luminance weights** to compare brightness: the standard weights for linear sRGB colors.
 
 ---
 
@@ -1191,3 +1345,6 @@ fresh clone without touching code.
 - Stefan Gustavson, "Procedural Textures in GLSL" (OpenGL Insights, chapter 7, 2012), for the
   `aastep` soft edge of the toon highlight.
 - Krzysztof Narkowicz, "ACES Filmic Tone Mapping Curve" (2016), for the ACES fit.
+- Ravi Ramamoorthi and Pat Hanrahan, "An Efficient Representation for Irradiance Environment
+  Maps" (SIGGRAPH 2001), equations 3, 7, 9 and 10, for the 9-number fit of the sky used by the
+  banded toon ambient.

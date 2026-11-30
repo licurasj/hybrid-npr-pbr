@@ -22,7 +22,7 @@ material class hierarchy.
 | Module | Responsible for | Hands on |
 |---|---|---|
 | `main.cpp` | Creates the window, loads everything once, runs the frame loop | Calls the modules below in order |
-| `settings.h` | One plain struct with every value the UI can change: blend weights (five terms plus tone mapping), light direction, shadow settings (on/off, softness, bias, map size), exposure, tone curve and the two tone mapping ticks, ramp choice and toon highlight threshold, strength and the follows-ramp tick, environment choice, background, rotation, intensity and method, view mode, debug view, the grid, ground and axes ticks, the smooth cut-out edges tick | Read by the renderer, written by the UI |
+| `settings.h` | One plain struct with every value the UI can change: blend weights (five terms plus tone mapping), light direction, shadow settings (on/off, softness, bias, map size), exposure, tone curve and the two tone mapping ticks, ramp choice with each ramp's band edges and band brightness, the toon shadow threshold, toon highlight threshold, strength and the follows-ramp tick, environment choice, background, rotation, intensity and method, view mode, debug view, the grid, ground and axes ticks, the smooth cut-out edges tick | Read by the renderer, written by the UI |
 | `camera` | Orbit camera: turns mouse input into a view matrix and a projection matrix | Two matrices to the renderer |
 | `shader` | Reads GLSL files, joins them, compiles, links, reports errors, sets uniforms, reloads on request | A program id |
 | `texture` | Loads images with stb_image and creates GPU textures with the right color space. Loads the `.hdr` environment image and turns it into a cubemap | Texture ids |
@@ -121,7 +121,7 @@ the whole table, and kept until the program ends or the environment changes:
 | Pass | Draws | Reads | Writes into |
 |---|---|---|---|
 | 1. Shadow (skipped while Shadows on is unticked) | The model, seen from the light, depth only, every face (no culling). Cut-out parts leave out pixels below their alpha cutoff | Vertex positions, light matrix; for cut-out parts also the texture coordinates, vertex color alpha, base color texture alpha and factor alpha | Shadow map: a square 24-bit depth texture, 1024, 2048 (the start) or 4096 texels wide as picked in the panel, with its own framebuffer and viewport. Afterwards the HDR target is bound again and the viewport set back to the window |
-| 2. Lighting | The model with the hybrid shader, once per view, then the gray ground plane (while Show ground is ticked, same shader), then the sky (a cube at the far depth, drawn only where nothing else is; skipped for the Plain background and in debug views), then the grid and axes | Material textures, shadow map, environment cubemap and its lighting maps, BRDF lookup table, ramp texture, camera and light uniforms, blend weights | HDR target: 16-bit float color and depth the size of the window, 4 samples per pixel. Alpha marks scene pixels (model, ground and sky 1, everything else 0) |
+| 2. Lighting | The model with the hybrid shader, once per view, then the gray ground plane (while Show ground is ticked, same shader), then the sky (a cube at the far depth, drawn only where nothing else is; skipped for the Plain background and in debug views), then the grid and axes | Material textures, shadow map, environment cubemap and its lighting maps, BRDF lookup table, camera and light uniforms, blend weights | HDR target: 16-bit float color and depth the size of the window, 4 samples per pixel. Alpha marks scene pixels (model, ground and sky 1, everything else 0) |
 | 2b. Outline (optional) | The model again, slightly enlarged, back faces only, in a flat color | Vertex positions and normals | The same HDR target |
 | 3. Tone mapping | One triangle that covers the screen, drawn once per view and once more for the area under the panel. Each sample of a pixel gets its own treatment, then they are averaged | Every sample of the HDR target, exposure, tone curve, tone amount of each view | The window's own framebuffer |
 | 4. UI | The ImGui panel | ImGui draw data | The window's own framebuffer |
@@ -145,7 +145,7 @@ flowchart LR
     imgui[Pass 4: UI panel]
   end
 
-  textures[(Material textures, ramp,<br/>environment maps, lookup table)]
+  textures[(Material textures,<br/>environment maps, lookup table)]
 
   input --> lightmat --> shadow
   shadow --> smap --> lighting
@@ -180,7 +180,7 @@ draw with amount 0 covers the area under the panel.
 
 All lighting math happens in linear color. Three places enforce this, and nowhere else touches it:
 
-1. **Loading.** Base color and emissive textures and the ramp are created with an sRGB
+1. **Loading.** Base color and emissive textures are created with an sRGB
    format, so the GPU converts them to linear when the shader reads them. Metallic-roughness,
    normal and occlusion textures hold data, not colors, and are created with a plain format. The
    environment image is loaded as floats that are already linear. Colors we pick by eye, the
@@ -221,10 +221,11 @@ Uniforms and bindings   Matrices: model, view, projection, light
                         Alpha mode, alpha cutoff and base color alpha (cut-outs)
                         Camera position, light direction, color and intensity
                         Texture units: 0 base color, 1 metallic-roughness, 2 normal (optional),
-                        3 shadow map, 4 environment cubemap, 5 ramp, 6 irradiance map,
+                        3 shadow map, 4 environment cubemap, 6 irradiance map,
                         7 prefiltered map, 8 BRDF lookup table, 9 occlusion, 10 emissive
                         Environment rotation, intensity, method and mip counts
-                        Five blend weights, stylized parameters, debug view number
+                        Five blend weights, stylized parameters (band count, edges and
+                        brightness, shadow threshold, highlight), debug view number
         |
         v  mesh.vert, per vertex
 Passed to fragments     World position, world normal, both UV sets, vertex color (white when
@@ -282,10 +283,10 @@ struct Light {
 
 | Term | Physical version, in `pbr_terms.glsl` | Stylized version, in `npr_terms.glsl` |
 |---|---|---|
-| Shadow: `float shadow*(float visibility)` | Returns the filtered shadow map result as is: a soft edge | Sharpens it into a hard edge: `step(0.5, visibility)`, lit where the filtered visibility (the average of the 9 shadow map compare reads) is at least 0.5. A cast shadow then reads the dark end of the ramp, the same band as the dark side |
-| Diffuse: `vec3 diffuse*(Surface s, Light l, float shadow)` | Lambert: base color / pi, times N.L, times shadow, times (1 - F)(1 - metallic) with the non-metal F (F0 = 0.04), so metals have none | Base color / pi times the ramp looked up at `(N.L * 0.5 + 0.5) * shadow`, times radiance. The shadow moves the lookup position. It is not multiplied on afterward. Metals keep their base color here |
-| Specular: `vec3 specular*(Surface s, Light l, float shadow)` | Cook-Torrance as in the Khronos glTF Sample Viewer: GGX, height-correlated Smith visibility, Schlick Fresnel, times N.L, times shadow | The GGX term divided by its own peak, cut at a threshold with a soft edge about 1.4 pixels wide, and faded out where it meets the dark side. The result is a flat highlight whose size grows with roughness and whose brightness fades as roughness grows. Metals tint it with their base color. Times shadow, once. With "Follows ramp bands" ticked it is also dimmed by the ramp band at `N.L * 0.5 + 0.5`, looked up without the shadow so a soft shadow edge does not dim it twice |
-| Ambient: `vec3 ambient*(Surface s)` | Fill light from the environment: the irradiance map along N times the base color, times (1 - F)(1 - metallic) with the non-metal environment F, so metals have none. Times the glTF occlusion; not dimmed by the shadow | A flat ambient color times the base color (a placeholder for now) |
+| Shadow: `float shadow*(float visibility)` | Returns the filtered shadow map result as is: a soft edge | Sharpens it into an edge about 1.4 pixels soft: `softStep(threshold, visibility, w)` with `w` from `softWidth(visibility)`, lit where the filtered visibility (the average of the 9 shadow map compare reads) is above the Shadow Threshold (default 0.5). A cast shadow then falls in the darkest band, the same band as the dark side |
+| Diffuse: `vec3 diffuse*(Surface s, Light l, float shadow)`, the stylized one also takes `vis` | Lambert: base color / pi, times N.L, times shadow, times (1 - F)(1 - metallic) with the non-metal F (F0 = 0.04), so metals have none | Base color / pi times the band brightness at `t = (N.L * 0.5 + 0.5) * shadow`, times radiance. The bands are worked out in the shader from two or three brightness values and one or two edge positions, each edge softened over about 1.4 pixels (`softStep`, Gustavson's aastep). The soft width comes from `t` worked out with the raw `vis` instead of the toon shadow, because the toon shadow already used `dFdx` and `dFdy`, and GLSL leaves a derivative of a derivative undefined. The shadow moves `t`. It is not multiplied on afterward. Metals keep their base color here |
+| Specular: `vec3 specular*(Surface s, Light l, float shadow)` | Cook-Torrance as in the Khronos glTF Sample Viewer: GGX, height-correlated Smith visibility, Schlick Fresnel, times N.L, times shadow | The GGX term divided by its own peak, cut at a threshold with a soft edge about 1.4 pixels wide, and faded out where it meets the dark side. The result is a flat highlight whose size grows with roughness and whose brightness fades as roughness grows. Metals tint it with their base color. Times shadow, once. With "Follows ramp bands" ticked it is also dimmed by the band at `N.L * 0.5 + 0.5`, looked up without the shadow so a soft shadow edge does not dim it twice |
+| Ambient: `vec3 ambient*(Surface s)` | Fill light from the environment: the irradiance map along N times the base color, times (1 - F)(1 - metallic) with the non-metal environment F, so metals have none. Times the glTF occlusion; not dimmed by the shadow | Toon ambient, one of three (a uniform switch): Flat = an ambient color times the base color; From sky = the irradiance map along N times the base color, no Fresnel, metal cut or occlusion; From sky, banded = the sky's color along N with its brightness put into the ramp bands at t = brightness / brightest fill of the sky, both from a 9-number spherical harmonics fit of the sky made when the image loads (smooth, so the band edges have no kinks) |
 | Reflections: `vec3 reflections*(Surface s)` | The environment seen along the reflection direction: the prefiltered map at the level for the roughness, times the environment Fresnel from the BRDF lookup table (with the multiple-bounce compensation). Times the glTF occlusion; not dimmed by the shadow | None yet (black), so sliding toward NPR fades the reflections out |
 
 The shadow map lookup itself is shared code in `common.glsl`: `shadowVisibility(position, N)`
@@ -299,7 +300,7 @@ diffuse and specular take it; ambient and reflections do not.
 
 ```glsl
 float shadow = mix(shadowPhysical(vis),          shadowStylized(vis),          uWeightShadow);
-vec3 diffuse  = mix(diffusePhysical(s, l, shadow),  diffuseStylized(s, l, shadow),  uWeightDiffuse);
+vec3 diffuse  = mix(diffusePhysical(s, l, shadow),  diffuseStylized(s, l, shadow, vis), uWeightDiffuse);
 vec3 specular = mix(specularPhysical(s, l, shadow), specularStylized(s, l, shadow), uWeightSpecular);
 vec3 ambient  = mix(ambientPhysical(s),             ambientStylized(s),             uWeightAmbient);
 vec3 reflections = mix(reflectionsPhysical(s),     reflectionsStylized(s),     uWeightReflections);
@@ -327,8 +328,8 @@ against a reference viewer one input at a time.
 
 ### Keeping the two sides comparable
 
-Both diffuse versions use the same light and the same base color / pi factor. The ramp only replaces
-the N.L factor. A white ramp gives almost the same brightness the physical side has where the
+Both diffuse versions use the same light and the same base color / pi factor. The bands only replace
+the N.L factor. A lit band of brightness 1 gives almost the same brightness the physical side has where the
 surface faces the light directly, so the two sides stay in the same range and differences on screen
 come from the shading model, not from mismatched brightness. Almost, because the physical diffuse
 also loses the few percent of light that the surface reflects as highlight (the non-metal Fresnel
@@ -412,7 +413,8 @@ Kept simple on purpose:
 - **Cubemap.** Six square textures arranged as a cube and looked up with a direction. Used for the
   environment.
 - **Mip level.** A smaller, blurrier copy of a texture. Higher levels are blurrier.
-- **Ramp.** A 1D texture of colors. The stylized diffuse uses a brightness value as the position to
-  read from it, which turns smooth shading into bands.
+- **Ramp.** The list of flat bands the stylized diffuse uses: where each band starts and how
+  bright it is. Smooth shading falls into these bands. Many toon renderers store it as a small
+  1D image; ours is a few numbers in the shader.
 - **Inverted hull.** An outline method: draw the model again slightly enlarged, showing only its
   back faces, in the outline color.

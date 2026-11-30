@@ -16,6 +16,12 @@ const int BACKGROUND_PLAIN = 2;
 const int METHOD_SIMPLE = 0;
 const int METHOD_PREFILTERED = 1;
 
+// Entries of the toon ambient menu
+// shaders/npr_terms.glsl has the same numbers (TOON_AMBIENT_FLAT and the others); change both together.
+const int TOON_AMBIENT_FLAT = 0;
+const int TOON_AMBIENT_SKY = 1;
+const int TOON_AMBIENT_SKY_BANDED = 2;
+
 // Entries of the shadow map size menu, the side of the square depth image in texels
 const int SHADOW_MAP_SIZE_COUNT = 3;
 const int SHADOW_MAP_SIZES[SHADOW_MAP_SIZE_COUNT] = { 1024, 2048, 4096 };
@@ -62,9 +68,6 @@ struct Settings {
   // Size of the shadow map, an entry of SHADOW_MAP_SIZES (0 is 1024, 1 is 2048, 2 is 4096)
   int shadowMapSizeChoice = 1;
 
-  // Flat ambient color used by the stylized ambient
-  glm::vec3 ambientColor = glm::vec3(0.2f, 0.2f, 0.2f);
-
   // Environment image that lights the PBR side and is shown as the sky,
   // in the order of the environment menu (0 is the partly cloudy sky)
   int environmentChoice = 0;
@@ -93,9 +96,25 @@ struct Settings {
   float roughness = 0.5f;
 
   // Stylized shading
-  // Which ramp image the toon diffuse uses, in the order of the ramp menu:
+  // How many bands the toon diffuse has, in the order of the ramp menu:
   // 0 two bands, 1 three bands
   int rampChoice = 0;
+  // Each ramp keeps its own band edges and band brightness. An edge is the position from 0 (dark
+  // end) to 1 (lit end) where one band turns into the next; 0.5 is where the light stops reaching.
+  // The brightness of a band multiplies the base color, 1 is as lit as the physical side facing
+  // the light. Brightness values are linear.
+  float twoBandEdge = 0.55f;
+  float twoBandDark = 0.3f;
+  float twoBandLit = 1.0f;
+  // The second edge is kept at or above the first one
+  float threeBandFirstEdge = 0.55f;
+  float threeBandSecondEdge = 0.70f;
+  float threeBandDark = 0.25f;
+  float threeBandMiddle = 0.6f;
+  float threeBandLit = 1.0f;
+  // Shadow visibility where the toon shadow edge sits: a point counts as in shadow when less
+  // than this part of the 9 shadow map reads see the light
+  float shadowThreshold = 0.5f;
   // Where the edge of the toon highlight sits: 0.5 puts it where the GGX shape of the highlight
   // has fallen to half its peak, a higher value makes the spot smaller
   float highlightThreshold = 0.5f;
@@ -103,6 +122,11 @@ struct Settings {
   float highlightStrength = 1.0f;
   // Whether the toon highlight is dimmed by the ramp band it falls in
   bool highlightFollowsRamp = false;
+  // Where the toon ambient light comes from, see TOON_AMBIENT_FLAT and the others above:
+  // a flat color, the sky's fill light, or the sky's fill light put into the ramp bands
+  int toonAmbient = TOON_AMBIENT_SKY;
+  // Flat ambient color, used only when the toon ambient is Flat
+  glm::vec3 ambientColor = glm::vec3(0.2f, 0.2f, 0.2f);
 
   // Blend weights for shadow, diffuse, specular, ambient and reflections
   // 0 is physical and 1 is stylized.

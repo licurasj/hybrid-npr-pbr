@@ -43,7 +43,6 @@ void drawShadowMap(GLuint depthProgram, const ShadowMap& shadowMap, const Model&
 // The area is split into one strip per view of the current view mode,
 // and every strip uses the same camera and light.
 // Every mesh and material pair of the model is drawn in every strip.
-// rampTexture is the ramp image the stylized diffuse reads.
 // environment is the environment image the physical side is lit by, with the maps made from it,
 // and brdfLookupTable the table the prefiltered method reads. The sky program draws it
 // behind the model on the cube mesh, unless the background is plain or a debug view is shown.
@@ -52,7 +51,7 @@ void drawShadowMap(GLuint depthProgram, const ShadowMap& shadowMap, const Model&
 // is the depth image drawShadowMap made this frame.
 void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Model& model,
                const Model& ground, const ShadowMap& shadowMap,
-               GLuint rampTexture, const EnvironmentMap& environment, GLuint brdfLookupTable, const Mesh& cube,
+               const EnvironmentMap& environment, GLuint brdfLookupTable, const Mesh& cube,
                const LineMesh& grid, const LineMesh& axes, const Camera& camera,
                const Settings& settings, int sceneWidth, int sceneHeight);
 

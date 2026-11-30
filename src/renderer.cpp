@@ -67,6 +67,22 @@ static void setMethodUniforms(GLuint program, const EnvironmentMap& environment,
 }
 
 
+// Uniforms of the toon ambient, only the hybrid program has them
+// From sky reads the irradiance map, From sky, banded the sky's 9 fill light numbers. When the
+// map is missing because its shader did not load, the flat color is used for both, to keep it
+// simple.
+static void setToonAmbientUniforms(GLuint program, const EnvironmentMap& environment,
+                                   const Settings& settings) {
+  int toonAmbient = (environment.irradiance != 0) ? settings.toonAmbient : TOON_AMBIENT_FLAT;
+  setUniform(program, "uToonAmbient", toonAmbient);
+  // The ambient color is picked by eye, so it is turned into a linear value like the base color
+  setUniform(program, "uAmbientColor", srgbToLinear(settings.ambientColor));
+  setUniform(program, "uBrightestFill", environment.brightestFill);
+  // The 9 numbers of the sky's fill light go in as one array of 9 colors
+  glUniform3fv(glGetUniformLocation(program, "uSkyLight"), SKY_LIGHT_COUNT, &environment.skyLight[0].x);
+}
+
+
 // Uniforms that are the same in every strip
 static void setSharedUniforms(GLuint program, const Model& model, const Camera& camera,
                               const Settings& settings) {
@@ -76,17 +92,29 @@ static void setSharedUniforms(GLuint program, const Model& model, const Camera& 
   // The light direction points from the surface toward the light
   setUniform(program, "uLightDir", directionFromAngles(settings.lightYaw, settings.lightPitch));
   setUniform(program, "uLightRadiance", glm::vec3(settings.lightIntensity));
-  // The ambient color is picked by eye, so it is turned into a linear value like the base color
-  setUniform(program, "uAmbientColor", srgbToLinear(settings.ambientColor));
   setUniform(program, "uHighlightThreshold", settings.highlightThreshold);
   setUniform(program, "uHighlightStrength", settings.highlightStrength);
   setUniform(program, "uHighlightFollowsRamp", settings.highlightFollowsRamp ? 1 : 0);
+  setUniform(program, "uShadowThreshold", settings.shadowThreshold);
+
+  // Band edges and brightness of the ramp picked in the panel
+  if (settings.rampChoice == 0) {
+    setUniform(program, "uBandCount", 2);
+    setUniform(program, "uFirstEdge", settings.twoBandEdge);
+    setUniform(program, "uSecondEdge", 1.0f);
+    setUniform(program, "uBandBrightness", glm::vec3(settings.twoBandDark, settings.twoBandLit, 1.0f));
+  } else {
+    setUniform(program, "uBandCount", 3);
+    setUniform(program, "uFirstEdge", settings.threeBandFirstEdge);
+    setUniform(program, "uSecondEdge", settings.threeBandSecondEdge);
+    setUniform(program, "uBandBrightness",
+               glm::vec3(settings.threeBandDark, settings.threeBandMiddle, settings.threeBandLit));
+  }
 
   // Each texture in the shader reads from its own texture unit
   // The units are set every frame, so a program made again by R gets them too.
   setUniform(program, "uBaseColorTexture", 0);
   setUniform(program, "uMetallicRoughnessTexture", 1);
-  setUniform(program, "uRampTexture", 5);
   setUniform(program, "uOcclusionTexture", 9);
   setUniform(program, "uEmissiveTexture", 10);
 
@@ -385,7 +413,7 @@ const int DEBUG_SHADOW = 7;
 // Draw the scene once per strip of the current view mode
 void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Model& model,
                const Model& ground, const ShadowMap& shadowMap,
-               GLuint rampTexture, const EnvironmentMap& environment, GLuint brdfLookupTable, const Mesh& cube,
+               const EnvironmentMap& environment, GLuint brdfLookupTable, const Mesh& cube,
                const LineMesh& grid, const LineMesh& axes, const Camera& camera,
                const Settings& settings, int sceneWidth, int sceneHeight) {
   const int* views = VIEW_MODES[settings.viewMode];
@@ -397,6 +425,7 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
   setUniform(program, "uShadowNormalOffset", shadowNormalOffset(model, settings, shadowMap.size));
   setEnvironmentUniforms(program, environment, settings);
   setMethodUniforms(program, environment, brdfLookupTable, settings);
+  setToonAmbientUniforms(program, environment, settings);
 
   // The sky is drawn only in the normal picture. Debug views keep the plain background,
   // so the values they show are not mixed up with the sky.
@@ -407,15 +436,13 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
   setUniform(skyProgram, "uSkyLod", skyLevel);
   setEnvironmentUniforms(skyProgram, environment, settings);
 
-  // The ramp, the environment and its maps are the same for every part of the model,
+  // The shadow map, the environment and its maps are the same for every part of the model,
   // so each is bound once on its own unit
   // Unit 0 is left active again, which is what the panel code expects.
   glActiveTexture(GL_TEXTURE3);
   glBindTexture(GL_TEXTURE_2D, shadowMap.depthTexture);
   glActiveTexture(GL_TEXTURE4);
   glBindTexture(GL_TEXTURE_CUBE_MAP, environment.cubemap);
-  glActiveTexture(GL_TEXTURE5);
-  glBindTexture(GL_TEXTURE_2D, rampTexture);
   glActiveTexture(GL_TEXTURE6);
   glBindTexture(GL_TEXTURE_CUBE_MAP, environment.irradiance);
   glActiveTexture(GL_TEXTURE7);
