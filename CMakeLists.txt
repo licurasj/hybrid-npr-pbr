@@ -94,6 +94,7 @@ add_executable(viewer
   src/main.cpp
   src/mesh.cpp
   src/model.cpp
+  src/presets.cpp
   src/renderer.cpp
   src/shader.cpp
   src/texture.cpp

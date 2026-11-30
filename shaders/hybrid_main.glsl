@@ -98,7 +98,9 @@ void main() {
     // The value in the texture, before the strength
     fragColor = vec4(vec3(occlusionValue), 1.0);
   } else if (uDebugView == 7) {
-    fragColor = vec4(vec3(vis), 1.0);
+    // The shadow this strip lights with: the soft shadow in PBR, the hard toon shadow in NPR,
+    // and the mix of the two by the shadow blend slider in Hybrid
+    fragColor = vec4(vec3(shadow), 1.0);
   } else if (uDebugView == 8) {
     fragColor = vec4(diffuse, 1.0);
   } else if (uDebugView == 9) {

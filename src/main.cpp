@@ -28,6 +28,16 @@
 const int WINDOW_WIDTH = 1280;
 const int WINDOW_HEIGHT = 800;
 
+// Least room left for the scene next to the panel, before scaling for the monitor
+// The panel has a fixed width, so a narrower window would cut it off on the left. 150 is our own
+// pick: three strips of about 50 each, where the strip labels already hide themselves.
+const float MIN_SCENE_WIDTH = 150.0f;
+
+// Least window height, before scaling for the monitor
+// The panel scrolls, so this only keeps a few rows in view. Also our own pick. GLFW on Windows uses
+// a minimum size only when both the width and the height are given.
+const float MIN_WINDOW_HEIGHT = 200.0f;
+
 // Values changed by the control panel
 Settings settings;
 
@@ -401,6 +411,11 @@ int main(int argc, char** argv) {
   // so the panel passes wheel events on to it.
   glfwSetScrollCallback(window, scrollCallback);
   setupUi(window, monitorScale);
+
+  // The window may not get narrower than the panel plus some scene
+  int minWidth = (int)(getPanelWidth() + MIN_SCENE_WIDTH * monitorScale);
+  int minHeight = (int)(MIN_WINDOW_HEIGHT * monitorScale);
+  glfwSetWindowSizeLimits(window, minWidth, minHeight, GLFW_DONT_CARE, GLFW_DONT_CARE);
   glfwGetCursorPos(window, &lastMouseX, &lastMouseY);
 
   // Use the shaders folder in the current folder when the source folder is not on this computer

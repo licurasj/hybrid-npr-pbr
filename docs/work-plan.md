@@ -49,8 +49,8 @@ Finished and take your name off again.
 | Shadow in the ramp | | Finished |
 | Environment lighting | | Finished |
 | Toon look | | Finished |
-| Presets and labels | | Not started |
-| Reference check | | Not started |
+| Presets and labels | | Finished |
+| Reference check | Lucas | In progress |
 | Demo and report material | | Not started |
 
 ## The parts

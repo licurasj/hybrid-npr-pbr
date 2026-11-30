@@ -114,12 +114,14 @@ with OpenGL 4.1" means the driver does not offer OpenGL 4.1; updating it usually
 | `R` | Reload shaders from disk (the environment lighting maps are rebuilt with them) |
 | `Esc` | Quit |
 
-The control panel on the right shows the frame rate and OpenGL version, a Reset camera button,
+The control panel on the right shows the frame rate and OpenGL version, then from the top: the
+view mode and debug view, the preset buttons (see Presets below), the blend
+sliders (Shadow, Diffuse, Specular, Ambient, Reflections, Tone mapping), the model, a Reset camera button,
 the light direction and intensity, the shadows (see Shadows below), the environment (see Environment lighting
 below), exposure and the tone curve with two
-ticks (see Tone mapping below), the base color, metallic and roughness, the NPR shading settings
-(see below), and the blend
-sliders (Shadow, Diffuse, Specular, Ambient, Reflections, Tone mapping). A blend slider at 0 uses
+ticks (see Tone mapping below), the base color, metallic and roughness, and the NPR shading settings
+(see below). Controls marked "(PBR)", the environment Method and Metallic, are mainly for the PBR
+side: Method only changes PBR, and Metallic also tints the NPR highlight. A blend slider at 0 uses
 the physical version of that term and at 1 the stylized version; values in between mix the two. The
 small PBR and NPR labels above the sliders mark these two ends, and hovering a slider says the same.
 Each slider has a small number box next to it where you can type a value and press Enter.
@@ -135,6 +137,18 @@ the environment, and so does the NPR ambient by default (see NPR shading below);
 so moving the Reflections slider toward NPR fades them out.
 The Shadow slider mixes the soft PBR shadow edge with the hard NPR one.
 The window opens maximized.
+
+### Presets
+
+The Presets section has two rows of buttons. A **Toon style** sets every NPR shading setting
+and nothing else: "Soft toon" is the default look (two bands, fill light from the sky) and
+"Classic toon" uses three bands, the sky's fill light in bands and a highlight dimmed by the band
+it falls in. A **Mix** sets the blend sliders and nothing else: "Toon shading, real shine",
+"Real shading, toon highlight", "Half and half" (the default) and "Toon light, real sky" (toon light from the sun, physical
+fill and reflections from the sky). Any
+style goes with any mix, and the light, environment, material and everything else stay as they
+are. Hover a button to see what it does; the reset arrows then show what it changed. The buttons
+wrap onto more lines when the panel is narrow.
 
 ### Loading a model
 
@@ -225,7 +239,8 @@ The View mode menu at the top of the panel picks which versions of the model you
 other. There are three views: PBR uses only the physical terms (all blend sliders at 0), NPR uses
 only the stylized terms (all at 1), and Hybrid uses the slider values, so the sliders only change
 the Hybrid view. "PBR | Hybrid | NPR" shows all three, and the other modes show one view or a pair.
-PBR is always on the left and NPR on the right. All views share one camera and one light, so
+PBR is always on the left and NPR on the right, and each view has its name in a small dark box at
+the top. All views share one camera and one light, so
 dragging the mouse anywhere left of the panel turns all of them together. Narrow views get a wider
 field of view from top to bottom, so the model still fits across each one.
 
@@ -233,7 +248,8 @@ The Debug view menu under it shows one value on its own in every view: Default i
 picture, then base color, emissive (the glow some models have, such as the small readout on the
 side of WaterBottle; black for most), metallic, roughness, the surface normal (as a color, x red, y green, z
 blue), the occlusion texture (how much of the surroundings each point sees, white where the
-model has none), shadow visibility (white where the light reaches, black in shadow), and the diffuse, specular,
+model has none, before the occlusion strength), shadow visibility (white where the light reaches,
+black in shadow: the soft shadow in PBR, the hard toon shadow in NPR and their mix in Hybrid), and the diffuse, specular,
 ambient or reflections term alone. Specular is the highlight from the light, Ambient the fill light
 from the environment and Reflections the environment seen in the surface. Debug views use the plain
 background. Both sides use metallic and roughness: the NPR side only for its highlight.

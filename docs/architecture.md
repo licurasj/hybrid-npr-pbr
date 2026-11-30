@@ -33,7 +33,8 @@ material class hierarchy.
 | `color` | One small helper, `srgbToLinear`, for colors picked by eye (background, grid, axes, panel colors) | Linear colors |
 | `framebuffer` | Creates the off-screen targets: the HDR target (a 4x multisample float color texture and a multisampled depth buffer) and the shadow map (a depth texture with depth compare on and its own framebuffer) | Framebuffer and texture ids |
 | `renderer` | Runs the passes for one frame: works out the light's box, draws the shadow map, then the scene (model and ground) and the tone mapping | The final image on screen |
-| `ui` | Draws the ImGui control panel | Changes to `Settings` |
+| `ui` | Draws the ImGui control panel: View, Presets and Blend first, then the other sections | Changes to `Settings` |
+| `presets` | The built-in presets in two plain tables, toon styles (every NPR shading setting) and mixes (the blend sliders), and the functions that copy one into `Settings` | Changes to `Settings` |
 
 ```mermaid
 flowchart TD
@@ -176,6 +177,10 @@ the Hybrid strip's own shading, so the slider mixes two display treatments of it
 NPR pictures. With the tick on, both ends are the same and the slider changes nothing. One more
 draw with amount 0 covers the area under the panel.
 
+Each strip gets its name ("PBR", "Hybrid", "NPR") centered at its top, drawn with ImGui's
+foreground draw list like the axis letters, white on a see-through dark box so it reads on any
+sky. A strip too narrow for the box gets no label, so it never covers the next strip or the panel.
+
 ### Color space rule
 
 All lighting math happens in linear color. Three places enforce this, and nowhere else touches it:
@@ -199,6 +204,9 @@ converted, so they match the Khronos glTF Sample Viewer. Whether a debug view al
 the curve is a panel tick that sets itself when the debug view changes: off for base color,
 emissive and the data views, on for the
 diffuse, specular, ambient and reflection terms, which are light.
+The term views and Shadow visibility show the blended value each view uses, so the NPR view shows
+its hard toon shadow and Hybrid the mix. Occlusion is the value in the texture before its
+strength, since only the PBR side uses it.
 
 ## 4. Data flow for one material
 

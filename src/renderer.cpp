@@ -396,6 +396,47 @@ static void drawAxisIndicator(GLuint lineProgram, const LineMesh& axes, const Ca
 }
 
 
+// Name shown at the top of each strip, by kind of view
+const char* const VIEW_NAMES[3] = { "PBR", "Hybrid", "NPR" };
+
+// Space between the label text and the edge of its box, and between the box and the top of the
+// strip, before scaling for the monitor
+const float LABEL_PADDING = 6.0f;
+const float LABEL_MARGIN = 8.0f;
+
+
+// Draw the name of a strip's view centered at its top, white text on a see-through dark box
+// The box keeps the name readable over a bright sky as well as a dark one. Like the axis letters
+// it is panel drawing, placed in window units from the top left, while the strip edges count
+// framebuffer pixels.
+static void drawStripLabel(int view, int stripLeft, int stripWidth, int sceneHeight) {
+  ImVec2 framebufferScale = ImGui::GetIO().DisplayFramebufferScale;
+  float padding = LABEL_PADDING * getUiScale();
+  float margin = LABEL_MARGIN * getUiScale();
+
+  const char* name = VIEW_NAMES[view];
+  ImVec2 textSize = ImGui::CalcTextSize(name);
+  float boxWidth = textSize.x + padding * 2.0f;
+  float boxHeight = textSize.y + padding * 2.0f;
+
+  // A strip too small for the box would let it reach into the next strip or under the panel,
+  // so the label is left out there.
+  float stripLeftWindow = stripLeft / framebufferScale.x;
+  float stripWidthWindow = stripWidth / framebufferScale.x;
+  float sceneHeightWindow = sceneHeight / framebufferScale.y;
+  if (boxWidth + margin * 2.0f > stripWidthWindow || boxHeight + margin * 2.0f > sceneHeightWindow) {
+    return;
+  }
+
+  float boxLeft = stripLeftWindow + (stripWidthWindow - boxWidth) * 0.5f;
+  ImVec2 boxMin(boxLeft, margin);
+  ImVec2 boxMax(boxLeft + boxWidth, margin + boxHeight);
+  ImDrawList* draw = ImGui::GetForegroundDrawList();
+  draw->AddRectFilled(boxMin, boxMax, IM_COL32(0, 0, 0, 150), padding);
+  draw->AddText(ImVec2(boxLeft + padding, margin + padding), IM_COL32(255, 255, 255, 255), name);
+}
+
+
 // Mip level of the environment shown as the blurred sky
 // With faces of 512 pixels, level 4 has faces of 32 pixels: the clouds and the horizon are still
 // there but soft, so the model stands out. Picked by eye.
@@ -506,6 +547,9 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
     if (settings.showAxes) {
       drawAxisIndicator(lineProgram, axes, camera, left, stripWidth, sceneHeight);
     }
+
+    // The name of the view, in every view mode and debug view
+    drawStripLabel(views[i], left, stripWidth, sceneHeight);
   }
 
   // The panel code keeps whatever scissor state it finds,

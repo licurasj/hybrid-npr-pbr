@@ -1278,17 +1278,83 @@ band starts.
 
 ## Presets and labels (Both)
 
-**What gets done.** Preset buttons, labels on the three views, and every debug view working.
+**What gets done.** Preset buttons for the toon settings and the blend sliders, a name on each
+view, a panel order that puts the most used parts first, and the Shadow visibility debug view
+showing each view's own shadow.
 
-**Files.** `src/settings.h`, `src/ui.cpp`.
+**Files.** `src/presets.h` and `src/presets.cpp` (new), `src/ui.cpp`, `src/renderer.cpp`,
+`shaders/hybrid_main.glsl`, `CMakeLists.txt` (the new file).
 
 **How.**
 
-1. Presets are a small array of `{ name, five weights }`. `ImGui::Button(name)` copies the
-   weights into `Settings`.
-2. Labels with
-   `ImGui::GetForegroundDrawList()->AddText(position, color, "PBR")`, one per strip.
-3. Go through every debug view number and confirm it shows the term it names.
+1. Presets come in two rows, in a new "Presets" section right under View:
+   - **Toon style** sets every setting of the NPR shading section (Ramp, both ramps' edges and
+     brightness, Shadow threshold, the highlight's Threshold, Strength and Follows ramp bands,
+     Ambient source and Ambient color) and nothing else.
+
+     | Toon style | Ramp | Ambient | Follows ramp bands | Everything else |
+     |---|---|---|---|---|
+     | Soft toon | Two bands | From sky | off | defaults |
+     | Classic toon | Three bands | From sky, banded | on | defaults |
+
+   - **Mix** sets the five blend sliders and the Tone mapping blend slider and nothing else
+     (0 is PBR, 1 is NPR):
+
+     | Mix | Shadow | Diffuse | Specular | Ambient | Reflections | Tone mapping |
+     |---|---|---|---|---|---|---|
+     | Toon shading, real shine | 1 | 1 | 0 | 1 | 0 | 1 |
+     | Real shading, toon highlight | 0 | 0 | 1 | 0 | 0 | 0 |
+     | Half and half | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 |
+     | Toon light, real sky | 1 | 1 | 1 | 0 | 0 | 1 |
+
+   Light, exposure, tone curve, shadows, environment, material, model and view are never touched,
+   so any style goes with any mix, and pressing a preset a second time changes nothing.
+   The values live in two plain arrays in `presets.cpp`, one row per preset with a comment
+   naming each number, so changing a preset means changing one line. `applyToonStyle` and
+   `applyMix` copy one row into `Settings`, one line per field. Soft toon and Half and half are
+   the same as the defaults in `settings.h`. Every reset arrow still compares with the defaults,
+   so after a preset the arrows show what it changed.
+2. The buttons wrap: `wrappingButton` puts a button on the same line as the one before it only
+   when it still fits in the panel (the last button's right edge plus the spacing plus its own
+   width, against the panel's right edge), otherwise it starts a new line. So the rows fit at
+   any window size and at 200 % scaling.
+3. Panel order: View, Presets, Blend, then Model, Camera, Light, Shadows, Environment, Tone
+   mapping, Material, NPR shading. Environment Method and Material Metallic got "(PBR)" in their
+   label because only the realistic side uses them (Metallic only tints the toon highlight).
+   The longer label would push its reset arrow past the panel edge, so those two rows get a width
+   worked out from their label (`widthForLongLabel`: what is left after the label, the arrow and
+   two gaps). The Blend rows all use the width for their longest label, "Tone mapping", so the
+   bars still line up and the arrows of Reflections and Tone mapping fit while the panel shows a
+   scroll bar; once presets changed those sliders, their arrows had run past the edge.
+4. View labels: `drawStripLabel` in `renderer.cpp` writes "PBR", "Hybrid" or "NPR" centered at
+   the top of each strip, white text on a black box at 60 % opacity with rounded corners. It uses
+   `ImGui::GetForegroundDrawList()` like the axis letters, so it shows in every view mode and
+   debug view, and its size, padding and margin follow the UI scale. A strip too narrow for the
+   box gets no label, so a label never reaches into the next strip or under the panel.
+5. Debug views: Shadow visibility now shows the shadow each view lights with, the same blended
+   value the light terms use: the soft shadow in PBR, the hard toon shadow in NPR and their mix by
+   the Shadow blend slider in Hybrid. Before, it showed the raw shadow map value in every view.
+   Occlusion stays the value in the texture before its strength (the toon side does not use
+   occlusion), and Reflections only stays black in the NPR view, which has no reflections.
+
+**Choices and why** (for the slides):
+
+- **Two rows instead of whole looks.** A style and a mix are picked on their own, so two styles
+  and four mixes give eight combinations from six buttons, and the demo can show "same toon
+  style, different mix". There are no PBR or NPR buttons because the outer views already show
+  those.
+- **Each preset sets everything in its row.** Then a preset always sets its row the same way, no
+  matter what was set before; one that set only some fields would depend on the history. The
+  picture is the same too as long as the other row and the scene (model, light, sky) match.
+- **Values in a plain table.** The values are first picks, chosen from test pictures, and easy to
+  change; one row per preset also makes later saved presets simple, since a saved one can hold
+  the same fields.
+- **Dark box behind the labels.** Plain white text disappears on the bright cloudy sky and black
+  text on the dark ones; a see-through dark box reads on both and still lets the sky show.
+- **"(PBR)" marks instead of PBR / Shared / NPR groups.** A PBR group would have held only two
+  controls, and the sections people know stay where they were.
+- **Blended shadow in the debug view.** The view should show what that view actually uses, so the
+  NPR view's hard edge and the Shadow threshold slider can be seen and checked there.
 
 ---
 

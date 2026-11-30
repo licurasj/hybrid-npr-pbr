@@ -10,6 +10,8 @@
 #include <cmath>
 #include <string>
 
+#include "presets.h"
+
 
 // Panel width and text size before scaling for the monitor
 const float PANEL_WIDTH = 380.0f;
@@ -201,10 +203,13 @@ static void resetArrow(const char* label, bool* value, bool defaultValue) {
   }
 }
 
-// Width of a color picker, one reset arrow narrower than a slider row
-// The color labels are long, so this leaves room for the arrow inside the panel.
-static float colorPickerWidth() {
-  return ImGui::CalcItemWidth() - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemInnerSpacing.x;
+// Width of a control whose label is longer than most, such as one with the "(PBR)" mark
+// The usual width leaves a fixed room for the label, which a long label and its reset arrow
+// overflow. This leaves exactly the room the label and the arrow need.
+static float widthForLongLabel(const char* label) {
+  float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+  return ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(label).x - ImGui::GetFrameHeight() -
+         gap * 2.0f;
 }
 
 
@@ -233,9 +238,29 @@ static void resetArrow(const char* label, glm::vec3* value, glm::vec3 defaultVal
 // The right-click menu that switches to other number styles is turned off, so the reset arrow,
 // which compares these 0 to 255 numbers, always matches what the box shows.
 static void colorBox(const char* label, glm::vec3* value) {
-  ImGui::SetNextItemWidth(colorPickerWidth());
+  ImGui::SetNextItemWidth(widthForLongLabel(label));
   ImGui::ColorEdit3(label, &value->x, ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_Uint8 |
                                       ImGuiColorEditFlags_NoOptions);
+}
+
+
+// Button of a preset row, put next to the button before it while it still fits in the panel
+// When it does not fit, it starts a new line, so the rows wrap in a narrow or scaled panel.
+// first is true for the first button of a row, which always starts on its own line.
+static bool wrappingButton(const char* label, const char* tip, bool first) {
+  ImGuiStyle& style = ImGui::GetStyle();
+  float width = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.0f;
+  if (!first) {
+    // The cursor is at the start of the next line here, so this is the right edge of the panel
+    float panelRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    float lastRight = ImGui::GetItemRectMax().x;
+    if (lastRight + style.ItemSpacing.x + width <= panelRight) {
+      ImGui::SameLine();
+    }
+  }
+  bool clicked = ImGui::Button(label);
+  ImGui::SetItemTooltip("%s", tip);
+  return clicked;
 }
 
 
@@ -598,6 +623,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
 
     // Shows one input or one lighting term on its own in every view
     // A new debug view also sets the exposure and tone curve tick to what suits it.
+    ImGui::SetNextItemWidth(widthForLongLabel("Debug view"));
     if (ImGui::Combo("Debug view", &settings.debugView, DEBUG_VIEW_NAMES,
                      IM_ARRAYSIZE(DEBUG_VIEW_NAMES))) {
       settings.debugViewToneMapping = debugViewWantsToneMapping(settings.debugView);
@@ -616,6 +642,69 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     resetArrow("Show ground", &settings.showGround, defaults.showGround);
     ImGui::Checkbox("Show axes", &settings.showAxes);
     resetArrow("Show axes", &settings.showAxes, defaults.showAxes);
+  }
+
+  // Built-in presets, see presets.cpp for their values
+  // A toon style sets the NPR shading section and a mix sets the Blend section, so the two rows
+  // can be combined freely. The section has nothing of its own to reset.
+  open = sectionHeader("Presets", false, &reset);
+  if (open) {
+    ImGui::TextDisabled("Toon style");
+    for (int i = 0; i < TOON_STYLE_PRESET_COUNT; i++) {
+      // The ID keeps the two rows apart even if a style and a mix get the same name
+      ImGui::PushID("Toon style");
+      if (wrappingButton(TOON_STYLE_PRESETS[i].name, TOON_STYLE_PRESETS[i].tip, i == 0)) {
+        applyToonStyle(settings, TOON_STYLE_PRESETS[i]);
+      }
+      ImGui::PopID();
+    }
+    ImGui::TextDisabled("Mix");
+    for (int i = 0; i < MIX_PRESET_COUNT; i++) {
+      ImGui::PushID("Mix");
+      if (wrappingButton(MIX_PRESETS[i].name, MIX_PRESETS[i].tip, i == 0)) {
+        applyMix(settings, MIX_PRESETS[i]);
+      }
+      ImGui::PopID();
+    }
+  }
+
+  // 0 is the physical version of a term and 1 the stylized one
+  open = sectionHeader("Blend", blendChanged(settings, defaults), &reset);
+  if (reset) {
+    resetBlend(settings, defaults);
+  }
+  if (open) {
+    // Every row is sized for the longest label, so all bars line up and the reset arrows of
+    // Reflections and Tone mapping still fit while the panel has a scroll bar
+    ImGui::PushItemWidth(widthForLongLabel("Tone mapping"));
+
+    // PBR over the left end of the slider bars and NPR over the right end
+    // The bars end where the number boxes start.
+    float barLeft = ImGui::GetCursorPosX();
+    float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+    float barRight = barLeft + ImGui::CalcItemWidth() - numberBoxWidth() - gap;
+    ImGui::TextDisabled("PBR");
+    ImGui::SameLine(barRight - ImGui::CalcTextSize("NPR").x);
+    ImGui::TextDisabled("NPR");
+
+    // The same tooltip on every blend slider
+    const char* blendTip = "0 = PBR, 1 = NPR";
+    sliderWithBox("Shadow", &settings.weights[0], defaults.weights[0], 0.0f, 1.0f, VALUE_FORMAT,
+                  blendTip);
+    sliderWithBox("Diffuse", &settings.weights[1], defaults.weights[1], 0.0f, 1.0f, VALUE_FORMAT,
+                  blendTip);
+    sliderWithBox("Specular", &settings.weights[2], defaults.weights[2], 0.0f, 1.0f, VALUE_FORMAT,
+                  blendTip);
+    sliderWithBox("Ambient", &settings.weights[3], defaults.weights[3], 0.0f, 1.0f, VALUE_FORMAT,
+                  blendTip);
+    sliderWithBox("Reflections", &settings.weights[4], defaults.weights[4], 0.0f, 1.0f, VALUE_FORMAT,
+                  "0 = PBR, 1 = NPR\nNPR has no reflections yet, so toward NPR they fade out");
+
+    // Exposure and the tone curve of the Hybrid view, between how PBR and NPR get them
+    // When NPR uses tone mapping is ticked, both ends are the same and this slider changes nothing.
+    sliderWithBox("Tone mapping", &settings.toneMappingWeight, defaults.toneMappingWeight,
+                  0.0f, 1.0f, VALUE_FORMAT, blendTip);
+    ImGui::PopItemWidth();
   }
 
   // The sphere, the sphere grid or one of the model files
@@ -702,11 +791,13 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     resetEnvironment(settings, defaults);
   }
   if (open) {
+    ImGui::SetNextItemWidth(widthForLongLabel("Environment"));
     ImGui::Combo("Environment", &settings.environmentChoice,
                  "Partly cloudy\0Overcast\0Small studio\0Photo studio\0Sunset\0");
     resetArrow("Environment", &settings.environmentChoice, defaults.environmentChoice);
 
     // The order matches BACKGROUND_SKY, BACKGROUND_BLURRED_SKY and BACKGROUND_PLAIN
+    ImGui::SetNextItemWidth(widthForLongLabel("Background"));
     ImGui::Combo("Background", &settings.backgroundChoice, "Sky\0Blurred sky\0Plain\0");
     ImGui::SetItemTooltip("What is drawn behind the model in every view.\n"
                           "The environment lights the model either way. Debug views use Plain");
@@ -721,11 +812,13 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                   0.0f, 4.0f, VALUE_FORMAT, "Brightness of the sky, fill light and reflections");
 
     // The order matches METHOD_SIMPLE and METHOD_PREFILTERED
-    ImGui::Combo("Method", &settings.environmentMethod, "Simple\0Prefiltered\0");
+    // Only the PBR side reads the environment this way, hence the mark in the label
+    ImGui::SetNextItemWidth(widthForLongLabel("Method (PBR)"));
+    ImGui::Combo("Method (PBR)", &settings.environmentMethod, "Simple\0Prefiltered\0");
     ImGui::SetItemTooltip("How the fill light and the reflections are worked out.\n"
                           "Simple: the blurrier copies of the sky, picked by roughness.\n"
                           "Prefiltered: maps blurred like a rough surface, made at startup");
-    resetArrow("Method", &settings.environmentMethod, defaults.environmentMethod);
+    resetArrow("Method (PBR)", &settings.environmentMethod, defaults.environmentMethod);
     ImGui::PopID();
   }
 
@@ -738,6 +831,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   }
   if (open) {
     sliderWithBox("Exposure", &settings.exposure, defaults.exposure, 0.0f, 4.0f, VALUE_FORMAT);
+    ImGui::SetNextItemWidth(widthForLongLabel("Tone curve"));
     ImGui::Combo("Tone curve", &settings.toneCurve, "Off\0Reinhard\0ACES fit\0");
     resetArrow("Tone curve", &settings.toneCurve, defaults.toneCurve);
 
@@ -771,7 +865,11 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     }
     colorBox("Base color", &settings.baseColor);
     resetArrow("Base color", &settings.baseColor, defaults.baseColor);
-    sliderWithBox("Metallic", &settings.metallic, defaults.metallic, 0.0f, 1.0f, VALUE_FORMAT);
+    // sliderWithBox sizes its bar from the item width, so the narrower width is pushed around it
+    ImGui::PushItemWidth(widthForLongLabel("Metallic (PBR)"));
+    sliderWithBox("Metallic (PBR)", &settings.metallic, defaults.metallic, 0.0f, 1.0f, VALUE_FORMAT,
+                  "Metal or not. The NPR side uses it only to tint the toon highlight");
+    ImGui::PopItemWidth();
     sliderWithBox("Roughness", &settings.roughness, defaults.roughness, 0.0f, 1.0f, VALUE_FORMAT);
   }
 
@@ -865,40 +963,6 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     colorBox("Ambient color", &settings.ambientColor);
     ImGui::EndDisabled();
     resetArrow("Ambient color", &settings.ambientColor, defaults.ambientColor);
-  }
-
-  // 0 is the physical version of a term and 1 the stylized one
-  open = sectionHeader("Blend", blendChanged(settings, defaults), &reset);
-  if (reset) {
-    resetBlend(settings, defaults);
-  }
-  if (open) {
-    // PBR over the left end of the slider bars and NPR over the right end
-    // The bars end where the number boxes start.
-    float barLeft = ImGui::GetCursorPosX();
-    float gap = ImGui::GetStyle().ItemInnerSpacing.x;
-    float barRight = barLeft + ImGui::CalcItemWidth() - numberBoxWidth() - gap;
-    ImGui::TextDisabled("PBR");
-    ImGui::SameLine(barRight - ImGui::CalcTextSize("NPR").x);
-    ImGui::TextDisabled("NPR");
-
-    // The same tooltip on every blend slider
-    const char* blendTip = "0 = PBR, 1 = NPR";
-    sliderWithBox("Shadow", &settings.weights[0], defaults.weights[0], 0.0f, 1.0f, VALUE_FORMAT,
-                  blendTip);
-    sliderWithBox("Diffuse", &settings.weights[1], defaults.weights[1], 0.0f, 1.0f, VALUE_FORMAT,
-                  blendTip);
-    sliderWithBox("Specular", &settings.weights[2], defaults.weights[2], 0.0f, 1.0f, VALUE_FORMAT,
-                  blendTip);
-    sliderWithBox("Ambient", &settings.weights[3], defaults.weights[3], 0.0f, 1.0f, VALUE_FORMAT,
-                  blendTip);
-    sliderWithBox("Reflections", &settings.weights[4], defaults.weights[4], 0.0f, 1.0f, VALUE_FORMAT,
-                  "0 = PBR, 1 = NPR\nNPR has no reflections yet, so toward NPR they fade out");
-
-    // Exposure and the tone curve of the Hybrid view, between how PBR and NPR get them
-    // When NPR uses tone mapping is ticked, both ends are the same and this slider changes nothing.
-    sliderWithBox("Tone mapping", &settings.toneMappingWeight, defaults.toneMappingWeight,
-                  0.0f, 1.0f, VALUE_FORMAT, blendTip);
   }
 
   // A double-click reset waits for the mouse button to be let go. Once the button is up and every
