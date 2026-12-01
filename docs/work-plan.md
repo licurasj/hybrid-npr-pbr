@@ -178,13 +178,16 @@ the test materials and come back to it later.
 | Ramp presets | A menu of ramps, including a cool-to-warm one | 2 | Ramp shading |
 | Rim light | A bright edge where the surface turns away from the camera | 2 | Ramp shading |
 | Normal mapping | Weave and grain detail on both sides | 4 | glTF loading |
-| Outline | A dark outline around the model in the toon and hybrid views | 4 | Ramp shading |
+| Outline | A dark outline around the model in the toon and hybrid views. Each material can have its own outline color and width, e.g. reddish brown around skin and black around cloth, as many anime models set it | 4 to 6 | Ramp shading |
+| Shadow color | The toon bands get a color instead of only a brightness, so shadows can turn warm and rosy on skin rather than just gray-dark, as most toon shaders allow | 1 to 2 | Ramp shading |
+| Smooth toon normals | A toon-only switch that smooths the normals when the model loads, so the bands and the toon highlight form calmer shapes on detailed meshes | 2 to 3 | Ramp shading |
+| Face shadow map | On faces, the toon shadow comes from a painted shadow texture instead of the normals, so it sweeps cleanly across the face as the light turns, like in anime games. Only for models that come with such a texture | 3 to 4 | Ramp shading |
 | Cloth sheen | A soft bright edge on cloth at grazing angles | 4 | Cook-Torrance |
 | Stretched highlight | For brushed metal or satin | 5 | Cook-Torrance, Normal mapping |
 | Toon reflections | Metals on the toon side reflect the sky cut into a few hard color steps, with an Off / On switch | 2 | Environment lighting |
 | ~~Accurate reflections~~ | Already covered: Environment lighting ended up using the accurate method, so there's nothing left to do here | - | - |
 | Blend per material | Each material of a model (cloth, skin, hair) gets its own blend sliders, saved in presets, e.g. PBR cloth with NPR skin and hair | 3 | glTF loading, Presets and labels |
 | Per-region mask | A painted mask texture fine-tunes the blend inside a material, e.g. a soft fade from skin to sleeve. Works on top of the per-material blend | 6 | Blend per material |
-| Transparency (blend) | See-through materials such as glass and thin fabric are drawn see-through instead of solid, with a panel switch | 1 to 2 | glTF loading |
+| Transparency (blend) | See-through materials such as glass and thin fabric are drawn see-through instead of solid, with a panel switch | 2 to 3 | glTF loading |
 | Contact-hardening shadows | Shadows sharp where the object touches the ground and softer farther away, like under a real sun, with a sun-size slider | 3 | Shadow map |
 | Sky occlusion | The sky's own soft shadow under and around the model (screen-space ambient occlusion). A maybe, only if everything else is done | not estimated | Environment lighting |
