@@ -322,9 +322,10 @@ The PBR side is lit by a photo of a whole surrounding scene (an `.hdr` environme
   lighting is rebuilt when you switch, which takes about a tenth of a second.
 - **Background**: Sky, Blurred sky (softer, so the model stands out) or Plain (the gray from
   before). The model is lit by the environment in every case.
-- **Rotation**: turns the environment around the vertical axis. The Khronos glTF Sample Viewer
-  starts at 90 degrees, but it may count the angle the other way round, so to compare with it
-  try 90 here, and 270 if the sun ends up on the other side.
+- **Rotation**: turns the environment around the vertical axis. To match the Khronos glTF Sample
+  Viewer's default, set it to 270: that viewer names the direction the sky faces and counts the
+  other way round, so its default of 90 is our 270 (our value = 360 minus theirs).
+  See the [reference check](docs/reference-check.md).
 - **Intensity**: brightness of the whole environment (sky, fill light and reflections).
 - **Method**: Prefiltered is the accurate one (light maps made from the image when it loads).
   Simple uses plain blurred copies of the image; it is there for comparison and shows blocky cube
@@ -339,6 +340,7 @@ its creases, as glTF intends; the direct light ignores that texture.
 - [Architecture overview](docs/architecture.md): how the program is put together
 - [Work plan](docs/work-plan.md): the parts of the project and their order
 - [Milestone guide](docs/milestone-guide.md): files, steps and formulas for each part
+- [Reference check](docs/reference-check.md): our PBR view next to the Khronos glTF Sample Viewer
 
 ## Credits
 

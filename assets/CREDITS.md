@@ -1,7 +1,8 @@
 # Asset credits
 
-Every file under `assets/` is listed here, including the ones we made ourselves. Add the line in the same
-commit that adds the asset.
+Every file under `assets/` is listed here, including the ones we made ourselves. The pictures in
+`docs/images/` are listed too, with the models and skies they show (paths are relative to
+`assets/`). Add the line in the same commit that adds the asset.
 
 | File or folder | Title | Author | Source | License | Changes |
 |---|---|---|---|---|---|
@@ -15,3 +16,8 @@ commit that adds the asset.
 | `environments/studio_small_03_2k.hdr` | Studio Small 03 | Greg Zaal | [Poly Haven](https://polyhaven.com/a/studio_small_03) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | None (2k .hdr) |
 | `environments/brown_photostudio_02_2k.hdr` | Brown Photostudio 02 | Sergej Majboroda | [Poly Haven](https://polyhaven.com/a/brown_photostudio_02) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | None (2k .hdr) |
 | `environments/belfast_sunset_puresky_2k.hdr` | Belfast Sunset (Pure Sky) | Dimitrios Savva (photography), Greg Zaal (processing), Jarod Guest (sky edits) | [Poly Haven](https://polyhaven.com/a/belfast_sunset_puresky) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | None (2k .hdr) |
+| `../docs/images/reference-check/` | Reference check pictures (left halves our viewer, right halves the Khronos glTF Sample Viewer) | Right halves rendered with the Khronos glTF Sample Viewer | [glTF Sample Viewer](https://github.khronos.org/glTF-Sample-Viewer-Release/), [source code](https://github.com/KhronosGroup/glTF-Sample-Viewer) | Viewer code: [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) (no terms found for screenshots); models and skies: see their rows | Cropped, scaled, labels added |
+| `../docs/images/reference-check/` (shown, file not included) | Avocado | © 2017, Public. Microsoft for Everything | [glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Avocado) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | None |
+| `../docs/images/reference-check/` (shown, file not included) | Sci Fi Helmet | © 2017, Public. Michael Pavlovic for Everything, Norbert Nopper for the conversion to glTF | [glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SciFiHelmet) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | None |
+| `../docs/images/reference-check/` (shown, file not included) | Metal Rough Spheres No Textures | © 2019, Public. Krill Gavrilov for Everything | [glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MetalRoughSpheresNoTextures) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | None |
+| `../docs/images/reference-check/` (shown) | Water Bottle, Studio Small 03 and Kloofendal 48d Partly Cloudy (Pure Sky) | See their rows above | See their rows above | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | None |

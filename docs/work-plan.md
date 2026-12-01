@@ -50,7 +50,7 @@ Finished and take your name off again.
 | Environment lighting | | Finished |
 | Toon look | | Finished |
 | Presets and labels | | Finished |
-| Reference check | Lucas | In progress |
+| Reference check | | Finished |
 | Demo and report material | | Not started |
 
 ## The parts

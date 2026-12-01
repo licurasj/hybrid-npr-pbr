@@ -267,9 +267,11 @@ the curved scale screens and image files use.
    name, wrap and filter.
 10. Debug views:
     - Base color always gets the sRGB step, like the lit picture. The Khronos glTF Sample Viewer
-      converts its Base Color view the same way.
-    - Metallic, roughness, normal and shadow are data, so they never get the sRGB step and show
-      their stored values. That keeps them matching the Khronos viewer.
+      converts its Base Color view too, with the simpler power `c^(1/2.2)` instead of the sRGB
+      curve, so its darkest colors come out a few levels lighter.
+    - Metallic, roughness, normal and shadow are data, so they never get the sRGB step. Metallic
+      and roughness show their stored values with no sRGB step, like the Khronos viewer. Normal
+      shows the mesh direction as a color, like its Geometry Normal view. Shadow is ours only.
     - The "Tone mapping on debug view" tick decides whether a debug view also gets
       exposure and the curve. It sets itself each time the Debug view menu changes: off for base
       color, metallic, roughness, normal and shadow, on for the diffuse, specular and ambient
@@ -1093,11 +1095,12 @@ speckles in the sunny sky.
   banded toon ambient got a spherical harmonics fit of its own, see "Toon look"; the physical side
   still uses the cubemap.)
 - **Sizes.** 512 per face for the sky and the prefiltered map keeps the mirror as sharp as the
-  sky (Khronos uses 256, which would halve it). 6 levels give roughness steps of 0.2 (Khronos: 5
-  levels, steps of 0.25). Irradiance 32 x 32, as LearnOpenGL; it is very smooth anyway.
+  sky. Khronos uses 256, half as wide; in our check its mirror sphere had about 11 % less fine
+  detail than ours. 6 levels give roughness steps of 0.2 (Khronos: 5 levels, steps of 0.25).
+  Irradiance 32 x 32, as LearnOpenGL; it is very smooth anyway.
 - **Sample counts.** 1024 for the prefiltered map and 2048 for irradiance, as Khronos; 1024 for
-  the lookup table (Khronos 512, LearnOpenGL 1024). The two maps build in about 16 ms and the
-  lookup table in about 4 ms, so there was no need to go lower.
+  the lookup table (Khronos 512 samples in a 1024 x 1024 table, LearnOpenGL 1024). The two maps
+  build in about 16 ms and the lookup table in about 4 ms, so there was no need to go lower.
 - **Lookup table with the height-correlated visibility term** instead of LearnOpenGL's simpler
   Schlick-GGX with `k = a^2 / 2`. It matches our direct specular and the Khronos viewer.
 - **Camera along the normal (N = V = R)** when prefiltering, as Karis and Khronos do. The cost: the
@@ -1116,8 +1119,9 @@ speckles in the sunny sky.
   With all sliders at PBR the physical result is unchanged.
 - **The sky counts as part of the scene** so exposure and the tone curve change it together with
   the model, as in a photo.
-- **Rotation starts at 0 degrees.** The Khronos viewer starts at 90, but its code seems to turn
-  the other way from ours, so the match may be 270 instead. The Reference check settles it.
+- **Rotation starts at 0 degrees.** Our 270 matches the Khronos viewer's default of 90: its
+  number names the direction the sky faces and counts the other way, so ours = 360 minus
+  theirs (measured in the [reference check](reference-check.md)).
 - **Blurred sky level 4** (32 pixel faces): picked by eye, soft enough that the model stands out.
 - **Five Poly Haven skies** (CC0, 2k `.hdr`, 4.6 to 6.7 MB each): partly cloudy with sun, overcast,
   a small studio, a photo studio room and a sunset. The Khronos sample environments state no
@@ -1363,8 +1367,9 @@ showing each view's own shadow.
 **What gets done.** A short written comparison with screenshots. No new code unless it finds a bug.
 
 **How.** Follow "The reference check" in the work plan. Material inputs are compared one at a time
-with the debug views and should match exactly. The lit result is compared by eye, and the
-differences are written down with their reason.
+with the debug views, and the measured differences are written down. The lit result is compared by eye, and the
+differences are written down with their reason. The result is in
+[reference-check.md](reference-check.md).
 
 ---
 
