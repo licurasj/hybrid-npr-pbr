@@ -423,6 +423,9 @@ int main(int argc, char** argv) {
     shaderFolder = "shaders/";
   }
 
+  // The saved presets are kept in a text file in the folder that holds the shaders folder
+  loadSavedPresetList(shaderFolder + "../saved-presets.txt");
+
   // Load the shaders
   GLuint program = loadShaderProgram(shaderFolder, "mesh.vert", fragmentFiles);
   GLuint lineProgram = loadShaderPair(shaderFolder, "line.vert", "line.frag");

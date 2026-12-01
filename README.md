@@ -115,7 +115,7 @@ with OpenGL 4.1" means the driver does not offer OpenGL 4.1; updating it usually
 | `Esc` | Quit |
 
 The control panel on the right shows the frame rate and OpenGL version, then from the top: the
-view mode and debug view, the preset buttons (see Presets below), the blend
+view mode and debug view, the preset buttons and your saved presets (see Presets below), the blend
 sliders (Shadow, Diffuse, Specular, Ambient, Reflections, Tone mapping), the model, a Reset camera button,
 the light direction and intensity, the shadows (see Shadows below), the environment (see Environment lighting
 below), exposure and the tone curve with two
@@ -149,6 +149,18 @@ fill and reflections from the sky). Any
 style goes with any mix, and the light, environment, material and everything else stay as they
 are. Hover a button to see what it does; the reset arrows then show what it changed. The buttons
 wrap onto more lines when the panel is narrow.
+
+Under the two rows you can keep your own looks. Type a name (up to 32 characters) in the box and
+click **Save current** (or press Enter): this saves the NPR shading settings and the blend sliders
+together under that name, and saving with a name that already exists replaces it. Saved presets
+show as buttons under "Saved"; clicking one sets both rows at once, and right-clicking it gives a
+Delete item. They are kept in `saved-presets.txt` in the project folder (next to `shaders/`), which
+the viewer reads when it starts and writes again in full on every save and delete. It is plain
+text, one `preset <name>` line followed by one `setting value` line per setting (the tick box is
+`true` or `false`), so you can also edit it by hand. A setting that is left out keeps its default,
+numbers are pulled into the range of their slider, and lines the viewer can not read are skipped
+with a note in the panel. Because the whole file is rewritten, comments and skipped lines you added
+by hand are gone after the next save or delete. The file is not part of the repository.
 
 ### Loading a model
 

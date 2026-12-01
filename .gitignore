@@ -45,3 +45,6 @@ imgui.ini
 *.local.toml
 .env
 .env.*
+
+# Saved presets, written by the viewer
+/saved-presets.txt

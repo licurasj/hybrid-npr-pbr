@@ -34,7 +34,7 @@ material class hierarchy.
 | `framebuffer` | Creates the off-screen targets: the HDR target (a 4x multisample float color texture and a multisampled depth buffer) and the shadow map (a depth texture with depth compare on and its own framebuffer) | Framebuffer and texture ids |
 | `renderer` | Runs the passes for one frame: works out the light's box, draws the shadow map, then the scene (model and ground) and the tone mapping | The final image on screen |
 | `ui` | Draws the ImGui control panel: View, Presets and Blend first, then the other sections | Changes to `Settings` |
-| `presets` | The built-in presets in two plain tables, toon styles (every NPR shading setting) and mixes (the blend sliders), and the functions that copy one into `Settings` | Changes to `Settings` |
+| `presets` | The built-in presets in two plain tables, toon styles (every NPR shading setting) and mixes (the blend sliders), and the functions that copy one into `Settings`; also reads, writes and applies the saved presets in `saved-presets.txt`, through one list of the 21 settings a saved preset holds | Changes to `Settings`, the saved presets file |
 
 ```mermaid
 flowchart TD

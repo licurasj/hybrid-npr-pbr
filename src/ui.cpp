@@ -23,6 +23,16 @@ float uiScale = 1.0f;
 // OpenGL version text shown in the info block
 std::string glVersionText;
 
+// Saved presets shown in the Presets section, the file they are kept in, and a message when the
+// file could not be read or written
+std::vector<SavedPreset> savedPresets;
+std::string savedPresetsPath;
+std::string savedPresetsMessage;
+
+// Text in the name box next to the Save current button
+// One more than the longest name, for the 0 at the end of the text
+char newPresetName[SAVED_PRESET_NAME_MAX + 1] = "";
+
 
 // Size factor of the main monitor
 float getMonitorScale() {
@@ -554,6 +564,49 @@ void setupUi(GLFWwindow* window, float monitorScale) {
 }
 
 
+// Read the saved presets at start; a message under the buttons says when lines were skipped
+void loadSavedPresetList(const std::string& path) {
+  savedPresetsPath = path;
+  savedPresets = loadSavedPresets(path, savedPresetsMessage);
+}
+
+
+// Save the current NPR shading and blend settings under the name in the name box
+// A preset with the same name is replaced, so saving under the same name again updates it.
+static void saveCurrentPreset(const Settings& settings) {
+  // The name without the spaces around it
+  std::string name = newPresetName;
+  name.erase(0, name.find_first_not_of(' '));
+  name.erase(name.find_last_not_of(' ') + 1);
+  if (!validPresetName(name)) {
+    savedPresetsMessage = "Type a name of 1 to " + std::to_string(SAVED_PRESET_NAME_MAX) +
+                          " characters, without ##";
+    return;
+  }
+  // The new list is written first and only kept when the file was written,
+  // so the buttons always match the file
+  std::vector<SavedPreset> newList = savedPresets;
+  bool replaced = false;
+  for (SavedPreset& preset : newList) {
+    if (preset.name == name) {
+      preset = makeSavedPreset(name, settings);
+      replaced = true;
+    }
+  }
+  if (!replaced) {
+    newList.push_back(makeSavedPreset(name, settings));
+  }
+  if (!writeSavedPresets(savedPresetsPath, newList)) {
+    savedPresetsMessage = "Could not write " + savedPresetsPath;
+    return;
+  }
+  savedPresets = newList;
+  savedPresetsMessage = "";
+  // Empty the name box, so the next name is typed fresh instead of added to this one
+  newPresetName[0] = '\0';
+}
+
+
 // Build the control panel for this frame
 void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>& modelNames,
              const std::string& modelMessage) {
@@ -644,7 +697,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     resetArrow("Show axes", &settings.showAxes, defaults.showAxes);
   }
 
-  // Built-in presets, see presets.cpp for their values
+  // Built-in presets, see presets.cpp for their values, and the saved presets under them
   // A toon style sets the NPR shading section and a mix sets the Blend section, so the two rows
   // can be combined freely. The section has nothing of its own to reset.
   open = sectionHeader("Presets", false, &reset);
@@ -665,6 +718,61 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
         applyMix(settings, MIX_PRESETS[i]);
       }
       ImGui::PopID();
+    }
+
+    // Saved presets set both rows at once; a right-click on one opens a menu to delete it
+    // The caption only shows once there is something under it.
+    if (!savedPresets.empty()) {
+      ImGui::TextDisabled("Saved");
+    }
+    int deleteIndex = -1;
+    for (int i = 0; i < (int)savedPresets.size(); i++) {
+      ImGui::PushID("Saved");
+      ImGui::PushID(i);
+      if (wrappingButton(savedPresets[i].name.c_str(),
+                         "Sets the NPR shading and the blend sliders\nRight-click to delete", i == 0)) {
+        applySavedPreset(settings, savedPresets[i]);
+        // A hand-edited file may have the three-band edges too close together
+        keepEdgesApart(settings, false);
+      }
+      if (ImGui::BeginPopupContextItem("##savedMenu")) {
+        if (ImGui::MenuItem("Delete")) {
+          deleteIndex = i;
+        }
+        ImGui::EndPopup();
+      }
+      ImGui::PopID();
+      ImGui::PopID();
+    }
+    if (deleteIndex != -1) {
+      // As with saving, the list only changes when the file was written
+      std::vector<SavedPreset> newList = savedPresets;
+      newList.erase(newList.begin() + deleteIndex);
+      if (writeSavedPresets(savedPresetsPath, newList)) {
+        savedPresets = newList;
+        savedPresetsMessage = "";
+      } else {
+        savedPresetsMessage = "Could not write " + savedPresetsPath;
+      }
+    }
+
+    // Name box and the button that saves the current settings under that name
+    // Enter in the box saves too.
+    const char* saveText = "Save current";
+    float buttonWidth = ImGui::CalcTextSize(saveText).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttonWidth -
+                            ImGui::GetStyle().ItemSpacing.x);
+    bool enterPressed = ImGui::InputTextWithHint("##presetName", "Preset name", newPresetName,
+                                                 sizeof(newPresetName),
+                                                 ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SetItemTooltip("Name of the preset to save, the same name replaces it");
+    ImGui::SameLine();
+    if (ImGui::Button(saveText) || enterPressed) {
+      saveCurrentPreset(settings);
+    }
+    ImGui::SetItemTooltip("Save the NPR shading and the blend sliders under this name");
+    if (!savedPresetsMessage.empty()) {
+      ImGui::TextWrapped("%s", savedPresetsMessage.c_str());
     }
   }
 

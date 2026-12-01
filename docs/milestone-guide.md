@@ -1286,8 +1286,8 @@ band starts.
 view, a panel order that puts the most used parts first, and the Shadow visibility debug view
 showing each view's own shadow.
 
-**Files.** `src/presets.h` and `src/presets.cpp` (new), `src/ui.cpp`, `src/renderer.cpp`,
-`shaders/hybrid_main.glsl`, `CMakeLists.txt` (the new file).
+**Files.** `src/presets.h` and `src/presets.cpp` (new), `src/ui.cpp`, `src/main.cpp`, `src/renderer.cpp`,
+`shaders/hybrid_main.glsl`, `CMakeLists.txt` (the new file), `.gitignore` (the saved presets file).
 
 **How.**
 
@@ -1340,6 +1340,34 @@ showing each view's own shadow.
    the Shadow blend slider in Hybrid. Before, it showed the raw shadow map value in every view.
    Occlusion stays the value in the texture before its strength (the toon side does not use
    occlusion), and Reflections only stays black in the NPR view, which has no reflections.
+6. Saved presets: under the two rows, a name box and a **Save current** button save the NPR
+   shading settings and the six blend sliders together under one name (the same name replaces
+   the old one). Each saved preset becomes a button under "Saved" that sets both rows at once;
+   right-click gives Delete. The list lives in `saved-presets.txt` next to the `shaders` folder
+   (in the project folder when the source folder is there), read at start and written in full on
+   every save and delete, so comments and skipped lines in it do not survive a save. The file is
+   plain text:
+
+   ```
+   preset Soft and shiny
+   rampChoice 0
+   twoBandEdge 0.55
+   ambientColor 0.2 0.2 0.2
+   shadowWeight 1
+   ...
+   ```
+
+   The names are the field names in `settings.h`, except the five weights: `settings.h` keeps them
+   in one `weights` array, so the file names them `shadowWeight`, `diffuseWeight`, `specularWeight`,
+   `ambientWeight` and `reflectionsWeight`. The tick box is written `true` or `false`.
+   In `presets.cpp`, `presetFields` lists the 21 settings once with their names and slider ranges,
+   and saving, loading and applying all walk that one list, so adding a setting means adding one
+   line there. A missing file just means no saved presets. A loaded number is pulled into its
+   slider's range; a line that can not be read (a wrong value, text after the value, an unknown
+   setting) is skipped, an unknown setting also ends the preset it is in, and the panel says how
+   many lines were skipped. After applying, the same rule as the sliders keeps the two three-band
+   edges 0.05 apart. Saving writes a temporary file first and only then replaces the old one, so a
+   failed save keeps the old file and the old buttons.
 
 **Choices and why** (for the slides):
 
@@ -1357,6 +1385,13 @@ showing each view's own shadow.
   text on the dark ones; a see-through dark box reads on both and still lets the sky show.
 - **"(PBR)" marks instead of PBR / Shared / NPR groups.** A PBR group would have held only two
   controls, and the sections people know stay where they were.
+- **One saved preset holds both rows.** A saved look is usually a style and a mix together, so
+  one name brings back the whole look; the built-in rows still mix freely.
+- **Plain text file next to the shaders.** Readable and editable by hand, no extra library, and
+  the program finds it the same way it finds the shaders, whatever folder it is started from.
+  Numbers are written as short as they can be while still reading back exactly, so the saved
+  values come back exactly after a restart (and with the same light, model and view, so does the
+  picture).
 - **Blended shadow in the debug view.** The view should show what that view actually uses, so the
   NPR view's hard edge and the Shadow threshold slider can be seen and checked there.
 

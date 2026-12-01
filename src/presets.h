@@ -2,6 +2,9 @@
 
 #include <glm/glm.hpp>
 
+#include <string>
+#include <vector>
+
 #include "settings.h"
 
 // Built-in presets, shown as two rows of buttons in the Presets section of the panel
@@ -52,3 +55,33 @@ void applyToonStyle(Settings& settings, const ToonStylePreset& preset);
 
 // Copy a mix into the settings, the blend sliders and nothing else
 void applyMix(Settings& settings, const MixPreset& preset);
+
+
+// Saved presets, made with the Save current button and kept in a text file
+// A saved preset holds both rows at once: every NPR shading setting and the six blend sliders.
+// Only those settings of values are used; the rest of it stays at the defaults.
+struct SavedPreset {
+  std::string name;
+  Settings values;
+};
+
+// Longest name a saved preset may have, so its button still fits in the panel
+const int SAVED_PRESET_NAME_MAX = 32;
+
+// Whether a name can be used for a saved preset: 1 to SAVED_PRESET_NAME_MAX characters, no "##"
+bool validPresetName(const std::string& name);
+
+// A saved preset with this name that holds the current NPR shading and blend settings
+SavedPreset makeSavedPreset(const std::string& name, const Settings& settings);
+
+// Read the saved presets from a file
+// A missing file gives an empty list. Lines that can not be read are skipped, and message then
+// says how many; otherwise message is left empty. Numbers are kept in the panel's slider ranges.
+std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& message);
+
+// Write the whole list to the file, returns false when the file can not be written
+// The old file is only replaced once the new one is complete.
+bool writeSavedPresets(const std::string& path, const std::vector<SavedPreset>& presets);
+
+// Copy a saved preset into the settings, both rows and nothing else
+void applySavedPreset(Settings& settings, const SavedPreset& preset);

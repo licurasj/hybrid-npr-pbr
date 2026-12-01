@@ -21,6 +21,9 @@ float getPanelWidth();
 // Set up Dear ImGui for this window, scaled for the monitor
 void setupUi(GLFWwindow* window, float monitorScale);
 
+// Read the saved presets from this file, which the Save current button also writes
+void loadSavedPresetList(const std::string& path);
+
 // Build the control panel for this frame
 // The camera is passed in for the reset button.
 // The model menu shows the model names, and the message under it says why a model did not load.

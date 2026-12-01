@@ -1,5 +1,12 @@
 #include "presets.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+
 
 // Toon styles
 // The values follow the order of the fields in ToonStylePreset, one group per line.
@@ -72,4 +79,300 @@ void applyMix(Settings& settings, const MixPreset& preset) {
     settings.weights[i] = preset.weights[i];
   }
   settings.toneMappingWeight = preset.toneMappingWeight;
+}
+
+
+// One setting of a saved preset: its name in the file, where it lives in Settings, and the range
+// a loaded value is kept in
+// Exactly one of the four pointers is set, the one that matches the kind of value. The ranges are
+// the ranges of the panel's sliders and menus in ui.cpp, so a hand-edited file can not give a value
+// the panel could not show.
+struct PresetField {
+  const char* key;
+  float* number;
+  int* choice;
+  bool* flag;
+  glm::vec3* color;
+  float low;
+  float high;
+};
+
+// The settings a saved preset holds, with their names in the file
+// This list is the only place that names them: saving, loading and applying all go through it.
+// It covers the same 21 values as applyToonStyle and applyMix together. The weights are one array
+// in Settings, so they get their own names here.
+static std::vector<PresetField> presetFields(Settings& s) {
+  return {
+    // NPR shading, what a toon style sets
+    { "rampChoice", nullptr, &s.rampChoice, nullptr, nullptr, 0.0f, 1.0f },
+    { "twoBandEdge", &s.twoBandEdge, nullptr, nullptr, nullptr, 0.05f, 0.95f },
+    { "twoBandDark", &s.twoBandDark, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "twoBandLit", &s.twoBandLit, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "threeBandFirstEdge", &s.threeBandFirstEdge, nullptr, nullptr, nullptr, 0.05f, 0.95f },
+    { "threeBandSecondEdge", &s.threeBandSecondEdge, nullptr, nullptr, nullptr, 0.05f, 0.95f },
+    { "threeBandDark", &s.threeBandDark, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "threeBandMiddle", &s.threeBandMiddle, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "threeBandLit", &s.threeBandLit, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "shadowThreshold", &s.shadowThreshold, nullptr, nullptr, nullptr, 0.05f, 0.95f },
+    { "highlightThreshold", &s.highlightThreshold, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "highlightStrength", &s.highlightStrength, nullptr, nullptr, nullptr, 0.0f, 4.0f },
+    { "highlightFollowsRamp", nullptr, nullptr, &s.highlightFollowsRamp, nullptr, 0.0f, 1.0f },
+    { "toonAmbient", nullptr, &s.toonAmbient, nullptr, nullptr, (float)TOON_AMBIENT_FLAT,
+      (float)TOON_AMBIENT_SKY_BANDED },
+    { "ambientColor", nullptr, nullptr, nullptr, &s.ambientColor, 0.0f, 1.0f },
+    // Blend sliders, what a mix sets
+    { "shadowWeight", &s.weights[0], nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "diffuseWeight", &s.weights[1], nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "specularWeight", &s.weights[2], nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "ambientWeight", &s.weights[3], nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "reflectionsWeight", &s.weights[4], nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "toneMappingWeight", &s.toneMappingWeight, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+  };
+}
+
+
+// Copy every field of the list from one Settings into another, and nothing else
+static void copyPresetFields(Settings& to, Settings& from) {
+  std::vector<PresetField> toFields = presetFields(to);
+  std::vector<PresetField> fromFields = presetFields(from);
+  for (int i = 0; i < (int)toFields.size(); i++) {
+    if (toFields[i].number != nullptr) {
+      *toFields[i].number = *fromFields[i].number;
+    } else if (toFields[i].choice != nullptr) {
+      *toFields[i].choice = *fromFields[i].choice;
+    } else if (toFields[i].flag != nullptr) {
+      *toFields[i].flag = *fromFields[i].flag;
+    } else {
+      *toFields[i].color = *fromFields[i].color;
+    }
+  }
+}
+
+
+// Read one number and keep it in the field's range, returns false when it is not a number
+static bool readNumber(std::istringstream& line, const PresetField& field, float& value) {
+  if (!(line >> value) || !std::isfinite(value)) {
+    return false;
+  }
+  value = std::clamp(value, field.low, field.high);
+  return true;
+}
+
+
+// Read the value of one setting line into a field
+// Returns false when the value is not valid or when anything but spaces follows it, and then the
+// field keeps its old value.
+static bool readField(std::istringstream& line, const PresetField& field) {
+  if (field.number != nullptr) {
+    float value = 0.0f;
+    if (!readNumber(line, field, value)) {
+      return false;
+    }
+    std::string rest;
+    if (line >> rest) {
+      return false;
+    }
+    *field.number = value;
+  } else if (field.choice != nullptr) {
+    int value = 0;
+    std::string rest;
+    if (!(line >> value) || (line >> rest)) {
+      return false;
+    }
+    *field.choice = std::clamp(value, (int)field.low, (int)field.high);
+  } else if (field.flag != nullptr) {
+    bool value = false;
+    std::string rest;
+    if (!(line >> std::boolalpha >> value) || (line >> rest)) {
+      return false;
+    }
+    *field.flag = value;
+  } else {
+    glm::vec3 value;
+    if (!readNumber(line, field, value.r) || !readNumber(line, field, value.g) ||
+        !readNumber(line, field, value.b)) {
+      return false;
+    }
+    std::string rest;
+    if (line >> rest) {
+      return false;
+    }
+    *field.color = value;
+  }
+  return true;
+}
+
+
+// A name has 1 to SAVED_PRESET_NAME_MAX characters and no "##"
+// ImGui hides everything after "##" in a button, so such a name would show wrong.
+bool validPresetName(const std::string& name) {
+  return !name.empty() && (int)name.size() <= SAVED_PRESET_NAME_MAX &&
+         name.find("##") == std::string::npos;
+}
+
+
+// The file has one line "preset <name>" for each preset, then one line per setting with its
+// name from presetFields and its value, for example "twoBandEdge 0.55" or "ambientColor 0.2 0.2 0.2".
+// Empty lines and lines starting with # are skipped. A setting that is missing keeps its default.
+// A line that can not be read is skipped and counted. An unknown name ends the current preset, so
+// a mistyped "preset" line can not let the next settings change the preset before it.
+std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& message) {
+  std::vector<SavedPreset> presets;
+  message = "";
+  // Binary mode, because in text mode Windows stops reading at a Ctrl+Z byte
+  std::ifstream file(path, std::ios::binary);
+  if (!file) {
+    return presets;
+  }
+
+  int badLines = 0;
+  // Index of the preset the setting lines belong to, -1 when there is none
+  int current = -1;
+  std::string text;
+  while (std::getline(file, text)) {
+    // A file edited on Windows ends each line with a carriage return
+    if (!text.empty() && text.back() == '\r') {
+      text.pop_back();
+    }
+    std::istringstream line(text);
+    std::string key;
+    if (!(line >> key) || key[0] == '#') {
+      continue;
+    }
+
+    if (key == "preset") {
+      // The name is the rest of the line, without the spaces around it
+      std::string name;
+      std::getline(line, name);
+      name.erase(0, name.find_first_not_of(' '));
+      name.erase(name.find_last_not_of(' ') + 1);
+      current = -1;
+      if (!validPresetName(name)) {
+        badLines++;
+        continue;
+      }
+      // A name that comes twice starts over, so each name stays one preset
+      for (int i = 0; i < (int)presets.size(); i++) {
+        if (presets[i].name == name) {
+          current = i;
+          presets[i].values = Settings();
+        }
+      }
+      if (current == -1) {
+        presets.push_back({ name, Settings() });
+        current = (int)presets.size() - 1;
+      }
+      continue;
+    }
+
+    // A setting line: find its field and read the value
+    bool known = false;
+    bool read = false;
+    if (current != -1) {
+      for (const PresetField& field : presetFields(presets[current].values)) {
+        if (key == field.key) {
+          known = true;
+          read = readField(line, field);
+        }
+      }
+    }
+    if (!known) {
+      current = -1;
+    }
+    if (!read) {
+      badLines++;
+    }
+  }
+
+  if (badLines > 0) {
+    message = "Skipped " + std::to_string(badLines) + " line(s) of the saved presets file that could not be read";
+  }
+  return presets;
+}
+
+
+// A number as short text that still reads back as exactly the same float
+// Six digits are enough for slider values such as 0.55. Nine digits always read back exactly
+// (std::numeric_limits<float>::max_digits10), so the loop stops at nine at the latest.
+static std::string numberText(float value) {
+  std::string text;
+  for (int digits = 6; digits <= 9; digits++) {
+    std::ostringstream out;
+    out << std::setprecision(digits) << value;
+    text = out.str();
+    float readBack = 0.0f;
+    std::istringstream(text) >> readBack;
+    if (readBack == value) {
+      break;
+    }
+  }
+  return text;
+}
+
+
+// Writes every preset in the format loadSavedPresets reads, true and false for the tick box
+// The list goes to a temporary file first, and only when that worked does it replace the old
+// file, so a failed write never loses the presets that were there.
+bool writeSavedPresets(const std::string& path, const std::vector<SavedPreset>& presets) {
+  std::string tempPath = path + ".tmp";
+  std::ofstream file(tempPath);
+  if (!file) {
+    return false;
+  }
+  file << "# Saved presets of the viewer, written by the Save current button\n";
+  file << "# \"preset <name>\" starts a preset, then each line is a setting and its value\n";
+  file << std::boolalpha;
+  for (const SavedPreset& preset : presets) {
+    Settings values = preset.values;
+    file << "\npreset " << preset.name << "\n";
+    for (const PresetField& field : presetFields(values)) {
+      file << field.key;
+      if (field.number != nullptr) {
+        file << " " << numberText(*field.number);
+      } else if (field.choice != nullptr) {
+        file << " " << *field.choice;
+      } else if (field.flag != nullptr) {
+        file << " " << *field.flag;
+      } else {
+        file << " " << numberText(field.color->r) << " " << numberText(field.color->g) << " "
+             << numberText(field.color->b);
+      }
+      file << "\n";
+    }
+  }
+  // Closing writes what is left in the buffer, so a full disk can still show up here
+  file.close();
+  if (file.fail()) {
+    std::remove(tempPath.c_str());
+    return false;
+  }
+  // rename does not replace an existing file on Windows, so the old one is removed first
+  std::remove(path.c_str());
+  if (std::rename(tempPath.c_str(), path.c_str()) != 0) {
+    // When the old file is still there (it is read-only, for example), it stays as it was and
+    // the temporary file goes. Otherwise the temporary file is kept, so nothing is lost.
+    if (std::ifstream(path)) {
+      std::remove(tempPath.c_str());
+    }
+    return false;
+  }
+  return true;
+}
+
+
+// A saved preset made from the current settings: the 21 values of the list, the rest at defaults
+SavedPreset makeSavedPreset(const std::string& name, const Settings& settings) {
+  SavedPreset preset = { name, Settings() };
+  // presetFields needs a Settings it can point into, so it gets a copy
+  Settings current = settings;
+  copyPresetFields(preset.values, current);
+  return preset;
+}
+
+
+// Copy each field of the list from the preset into the settings
+void applySavedPreset(Settings& settings, const SavedPreset& preset) {
+  // presetFields needs a Settings it can point into, and the preset is const, so it gets a copy
+  Settings values = preset.values;
+  copyPresetFields(settings, values);
 }
