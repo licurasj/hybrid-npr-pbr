@@ -115,8 +115,9 @@ with OpenGL 4.1" means the driver does not offer OpenGL 4.1; updating it usually
 | `Esc` | Quit |
 
 The control panel on the right shows the frame rate and OpenGL version, then from the top: the
-view mode and debug view, the preset buttons and your saved presets (see Presets below), the blend
-sliders (Shadow, Diffuse, Specular, Ambient, Reflections, Tone mapping), the model, a Reset camera button,
+view mode and debug view, the Blend section with its Presets (the preset buttons and your saved
+presets, see Presets below), the blend sliders (Shadow, Diffuse, Specular, Ambient, Reflections,
+Tone mapping) and, for a model file, its Materials (see Blend per material below), the model, a Reset camera button,
 the light direction and intensity, the shadows (see Shadows below), the environment (see Environment lighting
 below), exposure and the tone curve with two
 ticks (see Tone mapping below), the base color, metallic and roughness, and the NPR shading settings
@@ -138,9 +139,13 @@ so moving the Reflections slider toward NPR fades them out.
 The Shadow slider mixes the soft PBR shadow edge with the hard NPR one.
 The window opens maximized.
 
+Every section of the panel, and every part inside one (such as Presets and Materials in the
+Blend section), starts closed when the viewer starts; click its header to open it. It then stays
+open or closed the way you left it while the viewer runs, also when you switch models.
+
 ### Presets
 
-The Presets section has two rows of buttons. A **Toon style** sets every NPR shading setting
+The Presets part at the top of the Blend section has two rows of buttons. A **Toon style** sets every NPR shading setting
 and nothing else: "Soft toon" is the default look (two bands, fill light from the sky) and
 "Classic toon" uses three bands, the sky's fill light in bands and a highlight dimmed by the band
 it falls in. A **Mix** sets the blend sliders and nothing else: "Toon shading, real shine",
@@ -161,6 +166,44 @@ text, one `preset <name>` line followed by one `setting value` line per setting 
 numbers are pulled into the range of their slider, and lines the viewer can not read are skipped
 with a note in the panel. Because the whole file is rewritten, comments and skipped lines you added
 by hand are gone after the next save or delete. The file is not part of the repository.
+
+### Blend per material
+
+For a model file, the Blend section also has a **Materials** part, so each material (cloth, skin,
+hair, metal) can have its own blend: for example realistic cloth with toon skin and hair. The
+sphere and the sphere grid have no materials list.
+
+- The list shows each material as its number (in the order the model loader gives them) and its
+  name, about six rows at a time (scroll for more). Materials no part of the model uses are left
+  out. The tick in front of a row means that material has its own blend values. Hover a row to see
+  its whole name when it is too long for the list.
+  Chinese and Japanese names show as they are: at start the viewer borrows a font with those
+  letters from the system (Microsoft YaHei, Yu Gothic or Meiryo on Windows, PingFang or Hiragino
+  on macOS, Noto Sans CJK on Linux) and prints which one it found. If it finds none, such letters
+  show as `?`; use the number or the flash to tell those rows apart. Line breaks in a name always
+  show as `?`.
+- Type in the filter box to show only the materials whose number or name contains that text
+  (upper and lower case only count as the same for Latin letters). The filter is emptied when you
+  switch models.
+- Click a row to pick it; the picked material also flashes pink for a moment, so you can see which
+  part of the model it is (**Flash selected** under the list does the same again). Under the list,
+  **Own blend** turns that material's own values on and off. When you tick it, its sliders start at
+  the model-wide values, so nothing jumps; moving one of its sliders ticks it for you.
+- The picked material has its own **Presets** part with the same four mixes and the same saved
+  presets as the Blend section's Presets, but they set only this material's five sliders (Tone
+  mapping and the NPR shading are for the whole picture, so they stay model-wide). **Save current**
+  there saves a normal saved preset: its five blend sliders are this material's, everything else
+  is the current model-wide setting, so it also works in the Blend section's Presets.
+- The five sliders work like the model-wide ones. Their reset arrows go back to the model-wide
+  value. Unticking Own blend puts the material back on the model-wide sliders.
+- Only the Hybrid view uses the per-material values; PBR stays fully physical and NPR fully toon.
+- The model-wide sliders, the Mix buttons and the saved presets in the Blend section's Presets only
+  change the model-wide values; materials with their own values keep them.
+- **Reset all** next to the filter box puts every material of this model back on the model-wide
+  sliders. The arrow on the Blend header does that too, together with the model-wide sliders, and
+  the panel's Reset all clears the per-material values of every model.
+- The values are kept for each model file while the viewer runs: switch to another model and back,
+  and they are still there. They are not saved when you close the viewer.
 
 ### Loading a model
 

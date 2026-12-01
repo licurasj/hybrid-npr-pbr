@@ -7,7 +7,10 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
 
+#include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
 #include <string>
 
 #include "presets.h"
@@ -23,6 +26,25 @@ float uiScale = 1.0f;
 // OpenGL version text shown in the info block
 std::string glVersionText;
 
+// System fonts with Chinese and Japanese letters, tried in this order; the first one found is
+// added to the panel font. ImGui's own font only has Latin letters, and these fonts come with the
+// system, so no font file has to be part of the project.
+// Windows: Microsoft YaHei, Yu Gothic, Meiryo. macOS: PingFang, Hiragino.
+// Linux: Noto Sans CJK, where the common distributions put it.
+static const char* const CJK_FONT_FILES[] = {
+  "C:/Windows/Fonts/msyh.ttc",
+  "C:/Windows/Fonts/YuGothM.ttc",
+  "C:/Windows/Fonts/meiryo.ttc",
+  "/System/Library/Fonts/PingFang.ttc",
+  "/System/Library/Fonts/Hiragino Sans GB.ttc",
+  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+  "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+  "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+};
+
+// Whether one of the fonts above was found, so the panel can show names in those letters
+bool panelHasCjkFont = false;
+
 // Saved presets shown in the Presets section, the file they are kept in, and a message when the
 // file could not be read or written
 std::vector<SavedPreset> savedPresets;
@@ -32,6 +54,9 @@ std::string savedPresetsMessage;
 // Text in the name box next to the Save current button
 // One more than the longest name, for the 0 at the end of the text
 char newPresetName[SAVED_PRESET_NAME_MAX + 1] = "";
+// The name box of the material editor's Presets part, kept apart so typing in one box does not
+// show up in the other
+char newMaterialPresetName[SAVED_PRESET_NAME_MAX + 1] = "";
 
 
 // Size factor of the main monitor
@@ -289,7 +314,8 @@ static bool sectionHeader(const char* name, bool changed, bool* resetClicked) {
     ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("##arrow", ImGuiTableColumnFlags_WidthFixed, arrowColumn);
     ImGui::TableNextColumn();
-    open = ImGui::CollapsingHeader(name, ImGuiTreeNodeFlags_DefaultOpen);
+    // Every section starts closed; ImGui keeps each header's open state while the program runs
+    open = ImGui::CollapsingHeader(name);
     ImGui::TableNextColumn();
     if (changed) {
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetStyle().ItemInnerSpacing.x);
@@ -561,6 +587,31 @@ void setupUi(GLFWwindow* window, float monitorScale) {
   // The second argument lets ImGui install its own mouse and keyboard callbacks
   ImGui_ImplGlfw_InitForOpenGL(window, true);
   ImGui_ImplOpenGL3_Init("#version 410 core");
+
+  // The panel font: ImGui's own font, which ImGui would otherwise add by itself on the first frame,
+  // and the first system font with Chinese and Japanese letters merged into it. Merging fills in
+  // only the letters ImGui's font does not have, so the Latin text looks the same as before.
+  // ImGui draws each letter the first time it is shown, so only the letters in use cost anything.
+  ImGuiIO& io = ImGui::GetIO();
+  io.Fonts->AddFontDefault();
+  for (const char* path : CJK_FONT_FILES) {
+    std::error_code error;
+    if (!std::filesystem::exists(path, error)) {
+      continue;
+    }
+    ImFontConfig config;
+    config.MergeMode = true;
+    // Font 0 of a .ttc collection file, the regular style
+    config.FontNo = 0;
+    if (io.Fonts->AddFontFromFileTTF(path, 0.0f, &config) != nullptr) {
+      panelHasCjkFont = true;
+      std::printf("Panel font for Chinese and Japanese names: %s\n", path);
+      break;
+    }
+  }
+  if (!panelHasCjkFont) {
+    std::printf("No font with Chinese or Japanese letters found, such names show as ?\n");
+  }
 }
 
 
@@ -571,11 +622,12 @@ void loadSavedPresetList(const std::string& path) {
 }
 
 
-// Save the current NPR shading and blend settings under the name in the name box
+// Save the NPR shading and blend settings under the name in the given name box
 // A preset with the same name is replaced, so saving under the same name again updates it.
-static void saveCurrentPreset(const Settings& settings) {
+// With a material, its five blend sliders are saved in place of the model-wide ones.
+static void saveCurrentPreset(const Settings& settings, char* nameBox, const MaterialBlend* material) {
   // The name without the spaces around it
-  std::string name = newPresetName;
+  std::string name = nameBox;
   name.erase(0, name.find_first_not_of(' '));
   name.erase(name.find_last_not_of(' ') + 1);
   if (!validPresetName(name)) {
@@ -585,16 +637,22 @@ static void saveCurrentPreset(const Settings& settings) {
   }
   // The new list is written first and only kept when the file was written,
   // so the buttons always match the file
+  SavedPreset newPreset = makeSavedPreset(name, settings);
+  if (material != nullptr) {
+    for (int w = 0; w < WEIGHT_COUNT; w++) {
+      newPreset.values.weights[w] = material->weights[w];
+    }
+  }
   std::vector<SavedPreset> newList = savedPresets;
   bool replaced = false;
   for (SavedPreset& preset : newList) {
     if (preset.name == name) {
-      preset = makeSavedPreset(name, settings);
+      preset = newPreset;
       replaced = true;
     }
   }
   if (!replaced) {
-    newList.push_back(makeSavedPreset(name, settings));
+    newList.push_back(newPreset);
   }
   if (!writeSavedPresets(savedPresetsPath, newList)) {
     savedPresetsMessage = "Could not write " + savedPresetsPath;
@@ -603,16 +661,418 @@ static void saveCurrentPreset(const Settings& settings) {
   savedPresets = newList;
   savedPresetsMessage = "";
   // Empty the name box, so the next name is typed fresh instead of added to this one
-  newPresetName[0] = '\0';
+  nameBox[0] = '\0';
+}
+
+
+// A collapsible part inside a section, such as Presets or Materials in the Blend section
+// It starts closed and keeps its open state while the program runs. Its contents are not
+// indented, so the sliders inside keep the full panel width. The label may end in "###id" to
+// keep the same ID (and open state) when the shown text changes.
+static bool subPart(const char* label) {
+  return ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                                      ImGuiTreeNodeFlags_SpanAvailWidth);
+}
+
+
+// The saved presets: one button each, a Delete item on right-click, and a name box with a Save
+// current button
+// With material set to nullptr this is the model-wide list: a button sets the NPR shading and the
+// six blend sliders, and Save current saves the current settings. With a material it is the same
+// list for that material: a button sets only the material's five blend sliders (and ticks Own
+// blend), and Save current saves the material's five sliders with the current model-wide NPR
+// shading and Tone mapping, so the file stays the same kind of file.
+static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
+  ImGui::PushID(material == nullptr ? "Model presets" : "Material presets");
+  char* nameBox = (material == nullptr) ? newPresetName : newMaterialPresetName;
+  const char* buttonTip = (material == nullptr)
+      ? "Sets the NPR shading and the blend sliders\nRight-click to delete"
+      : "Sets this material's five blend sliders only\nRight-click to delete";
+
+  // The caption only shows once there is something under it
+  if (!savedPresets.empty()) {
+    ImGui::TextDisabled("Saved");
+  }
+  int deleteIndex = -1;
+  for (int i = 0; i < (int)savedPresets.size(); i++) {
+    ImGui::PushID("Saved");
+    ImGui::PushID(i);
+    if (wrappingButton(savedPresets[i].name.c_str(), buttonTip, i == 0)) {
+      if (material == nullptr) {
+        applySavedPreset(settings, savedPresets[i]);
+        // A hand-edited file may have the three-band edges too close together
+        keepEdgesApart(settings, false);
+      } else {
+        material->own = true;
+        for (int w = 0; w < WEIGHT_COUNT; w++) {
+          material->weights[w] = savedPresets[i].values.weights[w];
+        }
+      }
+    }
+    if (ImGui::BeginPopupContextItem("##savedMenu")) {
+      if (ImGui::MenuItem("Delete")) {
+        deleteIndex = i;
+      }
+      ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    ImGui::PopID();
+  }
+  if (deleteIndex != -1) {
+    // As with saving, the list only changes when the file was written
+    std::vector<SavedPreset> newList = savedPresets;
+    newList.erase(newList.begin() + deleteIndex);
+    if (writeSavedPresets(savedPresetsPath, newList)) {
+      savedPresets = newList;
+      savedPresetsMessage = "";
+    } else {
+      savedPresetsMessage = "Could not write " + savedPresetsPath;
+    }
+  }
+
+  // Name box and the button that saves under that name; Enter in the box saves too
+  const char* saveText = "Save current";
+  float buttonWidth = ImGui::CalcTextSize(saveText).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttonWidth -
+                          ImGui::GetStyle().ItemSpacing.x);
+  bool enterPressed = ImGui::InputTextWithHint("##presetName", "Preset name", nameBox,
+                                               SAVED_PRESET_NAME_MAX + 1,
+                                               ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::SetItemTooltip("Name of the preset to save, the same name replaces it");
+  ImGui::SameLine();
+  if (ImGui::Button(saveText) || enterPressed) {
+    saveCurrentPreset(settings, nameBox, material);
+  }
+  ImGui::SetItemTooltip(material == nullptr
+      ? "Save the NPR shading and the blend sliders under this name"
+      : "Save this material's five blend sliders under this name\n"
+        "(with the model-wide NPR shading and Tone mapping, so it works above too)");
+  if (!savedPresetsMessage.empty()) {
+    ImGui::TextWrapped("%s", savedPresetsMessage.c_str());
+  }
+  ImGui::PopID();
+}
+
+
+// The Presets part of the Blend section: toon styles, mixes and the saved presets
+// A toon style sets the NPR shading section and a mix sets the blend sliders, so the two rows can
+// be combined freely. See presets.cpp for their values.
+static void presetsPart(Settings& settings) {
+  if (!subPart("Presets###blendPresets")) {
+    return;
+  }
+  ImGui::TextDisabled("Toon style");
+  for (int i = 0; i < TOON_STYLE_PRESET_COUNT; i++) {
+    // The ID keeps the two rows apart even if a style and a mix get the same name
+    ImGui::PushID("Toon style");
+    if (wrappingButton(TOON_STYLE_PRESETS[i].name, TOON_STYLE_PRESETS[i].tip, i == 0)) {
+      applyToonStyle(settings, TOON_STYLE_PRESETS[i]);
+    }
+    ImGui::PopID();
+  }
+  ImGui::TextDisabled("Mix");
+  for (int i = 0; i < MIX_PRESET_COUNT; i++) {
+    ImGui::PushID("Mix");
+    if (wrappingButton(MIX_PRESETS[i].name, MIX_PRESETS[i].tip, i == 0)) {
+      applyMix(settings, MIX_PRESETS[i]);
+    }
+    ImGui::PopID();
+  }
+  savedPresetsPart(settings, nullptr);
+}
+
+
+// Materials list of the Blend section: the filter text, and the flash of the picked material
+// The flash belongs to one material of one model file, and stops when either changes.
+static char materialFilter[64] = "";
+static double flashStartTime = -100.0;
+static std::string flashModelFile;
+static int flashMaterial = -1;
+
+// How long the Flash selected tint lasts in seconds, and how many times it pulses in that time
+const double FLASH_SECONDS = 1.5;
+const int FLASH_PULSES = 3;
+
+// Start the flash of one material of one model file
+static void startFlash(const std::string& modelFile, int material) {
+  flashStartTime = ImGui::GetTime();
+  flashModelFile = modelFile;
+  flashMaterial = material;
+}
+
+// When another model is shown, the filter text and the flash of the old model are cleared,
+// so the new model always shows its whole list and never flashes by itself
+static std::string lastShownModelFile;
+
+static void clearMaterialsOnModelSwitch(const Settings& settings) {
+  if (settings.shownModelFile != lastShownModelFile) {
+    lastShownModelFile = settings.shownModelFile;
+    materialFilter[0] = '\0';
+    flashStartTime = -100.0;
+    flashMaterial = -1;
+  }
+}
+
+// Whether any material in this list uses its own blend values
+static bool anyOwnBlend(const std::vector<MaterialBlend>& blends) {
+  for (const MaterialBlend& blend : blends) {
+    if (blend.own) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Whether any material of any model file uses its own blend values
+static bool anyOwnBlend(const Settings& settings) {
+  for (const auto& entry : settings.materialBlends) {
+    if (anyOwnBlend(entry.second)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Per-material blend values of the shown model file, or nullptr for the sphere and sphere grid
+static std::vector<MaterialBlend>* shownMaterialBlends(Settings& settings) {
+  if (settings.shownModelFile.empty()) {
+    return nullptr;
+  }
+  auto found = settings.materialBlends.find(settings.shownModelFile);
+  if (found == settings.materialBlends.end()) {
+    return nullptr;
+  }
+  return &found->second;
+}
+
+// Put every material of the shown model back on the model-wide sliders
+static void resetShownMaterials(Settings& settings) {
+  std::vector<MaterialBlend>* blends = shownMaterialBlends(settings);
+  if (blends != nullptr) {
+    for (MaterialBlend& blend : *blends) {
+      blend.own = false;
+    }
+  }
+}
+
+// The text of one row of the Materials list: its number as imported and its name
+// Names are kept as they are (UTF-8), so Chinese and Japanese names show in the system font
+// found at start. Without such a font, every non-Latin character shows as a "?"; the number then
+// keeps such rows apart, and the flash shows which part a row is. Line breaks and other control
+// characters always become a "?", so every row stays one line high.
+static std::string materialLabel(int index, const std::string& name) {
+  std::string label = std::to_string(index) + "  ";
+  if (name.empty()) {
+    return label + "(no name)";
+  }
+  for (size_t i = 0; i < name.size(); i++) {
+    unsigned char c = (unsigned char)name[i];
+    if (c < 0x20 || c == 0x7F) {
+      label += '?';
+    } else if (c < 0x80 || panelHasCjkFont) {
+      label += (char)c;
+    } else if ((c & 0xC0) != 0x80) {
+      // First byte of a longer UTF-8 character; the bytes after it (10xxxxxx) are skipped
+      label += '?';
+    }
+  }
+  return label;
+}
+
+// Whether a row matches the filter text, ignoring upper and lower case
+// Only the Latin letters have a case; other letters (and the bytes of UTF-8 characters) are
+// compared as they are.
+static bool matchesFilter(const std::string& label, const char* filter) {
+  std::string a = label;
+  std::string b = filter;
+  for (char& c : a) {
+    c = (char)std::tolower((unsigned char)c);
+  }
+  for (char& c : b) {
+    c = (char)std::tolower((unsigned char)c);
+  }
+  return a.find(b) != std::string::npos;
+}
+
+// The Materials part of the Blend section, for a model file with materials
+// A list with a tick for each material that has its own blend values, a filter box and a Reset all
+// button, then the sliders of the material picked in the list.
+// Materials no part uses are left out of the list. Returns false while the part is closed.
+static bool materialsPart(Settings& settings, const Model& model) {
+  // One ID for every model, so the part stays open or closed when the model changes
+  if (!subPart("Materials###materials")) {
+    return false;
+  }
+  const std::vector<std::string>& materialNames = model.materialNames;
+  // The list is made the first time a model file is shown, one entry per material
+  std::vector<MaterialBlend>& blends = settings.materialBlends[settings.shownModelFile];
+  blends.resize(materialNames.size());
+  int count = (int)blends.size();
+  if (settings.selectedMaterial < 0 || settings.selectedMaterial >= count ||
+      !model.materialUsed[settings.selectedMaterial]) {
+    // The first material a part uses
+    settings.selectedMaterial = 0;
+    while (settings.selectedMaterial < count - 1 && !model.materialUsed[settings.selectedMaterial]) {
+      settings.selectedMaterial++;
+    }
+  }
+
+  // A material without its own values follows the model-wide sliders, so its sliders show those
+  for (MaterialBlend& blend : blends) {
+    if (!blend.own) {
+      for (int i = 0; i < WEIGHT_COUNT; i++) {
+        blend.weights[i] = settings.weights[i];
+      }
+    }
+  }
+
+
+  // Filter box and the Reset all button of the list on one row
+  ImGuiStyle& style = ImGui::GetStyle();
+  float resetWidth = ImGui::CalcTextSize("Reset all").x + style.FramePadding.x * 2.0f;
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - resetWidth - style.ItemSpacing.x);
+  ImGui::InputTextWithHint("##materialFilter", "Filter by name or number", materialFilter,
+                           sizeof(materialFilter));
+  ImGui::SetItemTooltip("Shows only the materials whose number or name has this text");
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!anyOwnBlend(blends));
+  if (ImGui::Button("Reset all##materials")) {
+    resetShownMaterials(settings);
+  }
+  ImGui::EndDisabled();
+  ImGui::SetItemTooltip("Put every material of this model back on the sliders above");
+
+  // About six rows tall; a longer list scrolls
+  // The ticks get no frame padding, so each row is only one text line high.
+  float rowHeight = ImGui::GetTextLineHeightWithSpacing();
+  ImVec2 listSize = ImVec2(-FLT_MIN, 6.0f * rowHeight + style.FramePadding.y * 2.0f);
+  if (ImGui::BeginListBox("##materials", listSize)) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(style.FramePadding.x, 0.0f));
+    // The list has the same dark background as a tick box, so the boxes get the button gray
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::GetStyleColorVec4(ImGuiCol_Button));
+    for (int i = 0; i < count; i++) {
+      if (!model.materialUsed[i]) {
+        continue;
+      }
+      std::string label = materialLabel(i, materialNames[i]);
+      if (materialFilter[0] != '\0' && !matchesFilter(label, materialFilter)) {
+        continue;
+      }
+      ImGui::PushID(i);
+      // The tick turns the material's own values on and off, like Own blend below
+      ImGui::Checkbox("##own", &blends[i].own);
+      ImGui::SetItemTooltip("Ticked: this material has its own blend values");
+      ImGui::SameLine();
+      // The row is a selectable with no text of its own and the name is drawn over it as plain
+      // text, so a "#" in a name is shown as it is (ImGui reads "##" in a label as the start
+      // of its ID). Clicking a row picks it and flashes it.
+      float textX = ImGui::GetCursorPosX();
+      if (ImGui::Selectable("##row", i == settings.selectedMaterial)) {
+        settings.selectedMaterial = i;
+        startFlash(settings.shownModelFile, i);
+      }
+      // Long names are cut at the edge of the list, so the whole name shows on hover,
+      // wrapped onto more lines when it is very long
+      if (ImGui::BeginItemTooltip()) {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
+        ImGui::TextUnformatted(label.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+      }
+      ImGui::SameLine(textX);
+      ImGui::TextUnformatted(label.c_str());
+      ImGui::PopID();
+    }
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    ImGui::EndListBox();
+  }
+
+  // The editor of the picked material
+  int picked = settings.selectedMaterial;
+  MaterialBlend& blend = blends[picked];
+  ImGui::TextDisabled("Picked:");
+  ImGui::SameLine();
+  ImGui::TextUnformatted(materialLabel(picked, materialNames[picked]).c_str());
+
+  // Ticking copies the model-wide values (they are already in the sliders), so nothing jumps
+  ImGui::Checkbox("Own blend", &blend.own);
+  ImGui::SetItemTooltip("Ticked: the Hybrid view draws this material with its own sliders below.\n"
+                        "Not ticked: it follows the model-wide sliders above.\n"
+                        "Moving a slider below ticks it.");
+  // Flash selected at the right end of the same row
+  const char* flashText = "Flash selected";
+  float flashWidth = ImGui::CalcTextSize(flashText).x + style.FramePadding.x * 2.0f;
+  ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - flashWidth);
+  if (ImGui::Button(flashText)) {
+    startFlash(settings.shownModelFile, picked);
+  }
+  ImGui::SetItemTooltip("Tints this material pink for a moment, to see which part it is");
+
+  // Its own Presets part: the four mixes and the saved presets, for this material's five sliders
+  // only (Tone mapping and the NPR shading stay model-wide)
+  if (subPart("Presets###materialPresets")) {
+    ImGui::TextDisabled("Mix");
+    for (int i = 0; i < MIX_PRESET_COUNT; i++) {
+      ImGui::PushID("Material mix");
+      if (wrappingButton(MIX_PRESETS[i].name, MIX_PRESETS[i].tip, i == 0)) {
+        blend.own = true;
+        for (int w = 0; w < WEIGHT_COUNT; w++) {
+          blend.weights[w] = MIX_PRESETS[i].weights[w];
+        }
+      }
+      ImGui::PopID();
+    }
+    savedPresetsPart(settings, &blend);
+  }
+
+  // The five sliders; each reset arrow puts the value back to the model-wide slider
+  const char* blendTip = "0 = PBR, 1 = NPR\nThe arrow goes back to the model-wide value";
+  const char* labels[WEIGHT_COUNT] = { "Shadow", "Diffuse", "Specular", "Ambient", "Reflections" };
+  ImGui::PushID("Material sliders");
+  // The same width as the model-wide sliders, so the bars line up
+  ImGui::PushItemWidth(widthForLongLabel("Tone mapping"));
+  bool sliderMoved = false;
+  for (int i = 0; i < WEIGHT_COUNT; i++) {
+    float before = blend.weights[i];
+    sliderWithBox(labels[i], &blend.weights[i], settings.weights[i], 0.0f, 1.0f, VALUE_FORMAT,
+                  blendTip);
+    if (blend.weights[i] != before) {
+      sliderMoved = true;
+    }
+  }
+  ImGui::PopItemWidth();
+  ImGui::PopID();
+
+  // Moving a slider gives the material its own values
+  // Only a change made this frame counts: right after Own blend is unticked the sliders still
+  // hold the old values until the next frame copies the model-wide ones in.
+  if (sliderMoved) {
+    blend.own = true;
+  }
+
+  // The flash pulses a few times and then stops; it also stops when another material is picked
+  double elapsed = ImGui::GetTime() - flashStartTime;
+  bool flashing = elapsed < FLASH_SECONDS && flashModelFile == settings.shownModelFile &&
+                  flashMaterial == picked;
+  if (flashing) {
+    // Starts at full strength and goes down and up FLASH_PULSES times
+    double pulse = elapsed / FLASH_SECONDS * FLASH_PULSES * 2.0 * 3.14159265;
+    settings.flashStrength = (float)(0.5 + 0.5 * std::cos(pulse));
+  } else {
+    settings.flashStrength = 0.0f;
+  }
+  return true;
 }
 
 
 // Build the control panel for this frame
 void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>& modelNames,
-             const std::string& modelMessage) {
+             const std::string& modelMessage, const Model* fileModel) {
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplGlfw_NewFrame();
   ImGui::NewFrame();
+  clearMaterialsOnModelSwitch(settings);
 
   // The panel fills the right side of the window from top to bottom
   // and the scene is drawn in the space to its left.
@@ -634,7 +1094,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                          environmentChanged(settings, defaults) ||
                          toneMappingChanged(settings, defaults) ||
                          materialChanged(settings, defaults) || nprChanged(settings, defaults) ||
-                         blendChanged(settings, defaults);
+                         blendChanged(settings, defaults) || anyOwnBlend(settings);
   float fps = ImGui::GetIO().Framerate;
   ImGui::AlignTextToFramePadding();
   ImGui::Text("%.0f FPS   %.2f ms per frame", fps, 1000.0f / fps);
@@ -654,6 +1114,9 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
       resetMaterial(settings, defaults);
       resetNpr(settings, defaults);
       resetBlend(settings, defaults);
+      // Every model's per-material blend values go too
+      settings.materialBlends.clear();
+      settings.selectedMaterial = 0;
     }
     ImGui::SetItemTooltip("Put every setting and the camera back to the default");
   }
@@ -697,91 +1160,20 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     resetArrow("Show axes", &settings.showAxes, defaults.showAxes);
   }
 
-  // Built-in presets, see presets.cpp for their values, and the saved presets under them
-  // A toon style sets the NPR shading section and a mix sets the Blend section, so the two rows
-  // can be combined freely. The section has nothing of its own to reset.
-  open = sectionHeader("Presets", false, &reset);
-  if (open) {
-    ImGui::TextDisabled("Toon style");
-    for (int i = 0; i < TOON_STYLE_PRESET_COUNT; i++) {
-      // The ID keeps the two rows apart even if a style and a mix get the same name
-      ImGui::PushID("Toon style");
-      if (wrappingButton(TOON_STYLE_PRESETS[i].name, TOON_STYLE_PRESETS[i].tip, i == 0)) {
-        applyToonStyle(settings, TOON_STYLE_PRESETS[i]);
-      }
-      ImGui::PopID();
-    }
-    ImGui::TextDisabled("Mix");
-    for (int i = 0; i < MIX_PRESET_COUNT; i++) {
-      ImGui::PushID("Mix");
-      if (wrappingButton(MIX_PRESETS[i].name, MIX_PRESETS[i].tip, i == 0)) {
-        applyMix(settings, MIX_PRESETS[i]);
-      }
-      ImGui::PopID();
-    }
-
-    // Saved presets set both rows at once; a right-click on one opens a menu to delete it
-    // The caption only shows once there is something under it.
-    if (!savedPresets.empty()) {
-      ImGui::TextDisabled("Saved");
-    }
-    int deleteIndex = -1;
-    for (int i = 0; i < (int)savedPresets.size(); i++) {
-      ImGui::PushID("Saved");
-      ImGui::PushID(i);
-      if (wrappingButton(savedPresets[i].name.c_str(),
-                         "Sets the NPR shading and the blend sliders\nRight-click to delete", i == 0)) {
-        applySavedPreset(settings, savedPresets[i]);
-        // A hand-edited file may have the three-band edges too close together
-        keepEdgesApart(settings, false);
-      }
-      if (ImGui::BeginPopupContextItem("##savedMenu")) {
-        if (ImGui::MenuItem("Delete")) {
-          deleteIndex = i;
-        }
-        ImGui::EndPopup();
-      }
-      ImGui::PopID();
-      ImGui::PopID();
-    }
-    if (deleteIndex != -1) {
-      // As with saving, the list only changes when the file was written
-      std::vector<SavedPreset> newList = savedPresets;
-      newList.erase(newList.begin() + deleteIndex);
-      if (writeSavedPresets(savedPresetsPath, newList)) {
-        savedPresets = newList;
-        savedPresetsMessage = "";
-      } else {
-        savedPresetsMessage = "Could not write " + savedPresetsPath;
-      }
-    }
-
-    // Name box and the button that saves the current settings under that name
-    // Enter in the box saves too.
-    const char* saveText = "Save current";
-    float buttonWidth = ImGui::CalcTextSize(saveText).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttonWidth -
-                            ImGui::GetStyle().ItemSpacing.x);
-    bool enterPressed = ImGui::InputTextWithHint("##presetName", "Preset name", newPresetName,
-                                                 sizeof(newPresetName),
-                                                 ImGuiInputTextFlags_EnterReturnsTrue);
-    ImGui::SetItemTooltip("Name of the preset to save, the same name replaces it");
-    ImGui::SameLine();
-    if (ImGui::Button(saveText) || enterPressed) {
-      saveCurrentPreset(settings);
-    }
-    ImGui::SetItemTooltip("Save the NPR shading and the blend sliders under this name");
-    if (!savedPresetsMessage.empty()) {
-      ImGui::TextWrapped("%s", savedPresetsMessage.c_str());
-    }
-  }
-
   // 0 is the physical version of a term and 1 the stylized one
-  open = sectionHeader("Blend", blendChanged(settings, defaults), &reset);
+  // The section's arrow also puts the shown model's materials back on the model-wide sliders
+  std::vector<MaterialBlend>* shownBlends = shownMaterialBlends(settings);
+  bool shownOwn = shownBlends != nullptr && anyOwnBlend(*shownBlends);
+  open = sectionHeader("Blend", blendChanged(settings, defaults) || shownOwn, &reset);
   if (reset) {
     resetBlend(settings, defaults);
+    resetShownMaterials(settings);
   }
+  bool materialsShown = false;
   if (open) {
+    // Presets first, then the model-wide sliders, then the Materials part
+    presetsPart(settings);
+
     // Every row is sized for the longest label, so all bars line up and the reset arrows of
     // Reflections and Tone mapping still fit while the panel has a scroll bar
     ImGui::PushItemWidth(widthForLongLabel("Tone mapping"));
@@ -813,6 +1205,16 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     sliderWithBox("Tone mapping", &settings.toneMappingWeight, defaults.toneMappingWeight,
                   0.0f, 1.0f, VALUE_FORMAT, blendTip);
     ImGui::PopItemWidth();
+
+    // Own blend sliders for each material of a model file
+    if (fileModel != nullptr && !fileModel->materialNames.empty()) {
+      materialsShown = materialsPart(settings, *fileModel);
+    }
+  }
+
+  // The flash only runs while the Materials part is shown
+  if (!materialsShown) {
+    settings.flashStrength = 0.0f;
   }
 
   // The sphere, the sphere grid or one of the model files

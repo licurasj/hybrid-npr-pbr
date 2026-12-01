@@ -1418,6 +1418,104 @@ fresh clone without touching code.
 
 ---
 
+## Blend per material (Both)
+
+**What gets done.** Each material of a loaded model can have its own five blend sliders, so one
+model can show, say, realistic cloth next to toon skin and hair. This is the per-term blend of the
+whole project, applied per material. A Materials part in the Blend section lists the materials
+and edits one at a time.
+
+**Files.** `src/model.h`, `src/model.cpp`, `src/settings.h`, `src/renderer.cpp`, `src/ui.h`,
+`src/ui.cpp`, `src/main.cpp`, `shaders/common.glsl`, `shaders/hybrid_main.glsl` (the flash tint
+only).
+
+**How.**
+
+1. The loader keeps two things it used to throw away: each part's material number
+   (`ModelPart::materialIndex`, Assimp's `mMaterialIndex`) and the name of every material in the
+   order Assimp imports them (`Model::materialNames`). Two parts with the same material share one entry. It also notes
+   which materials a part uses (`Model::materialUsed`): Assimp adds an unnamed default material to
+   some files (FlightHelmet has one), and the panel leaves unused materials out of the list.
+2. `Settings` gets a `MaterialBlend` per material: an `own` tick and five weights. They sit in a
+   `std::map` from the model file's path to that model's list, and `shownModelFile` says which
+   list belongs to the model on screen (empty for the sphere and the sphere grid). `main.cpp` sets
+   it when a model loads, from the file's full path (`std::filesystem::weakly_canonical`), so the
+   same file opened by two spellings of its path shares one list. The panel makes the list the first time it shows a model, so a model
+   shown again finds its old list, and a model never reads another model's list.
+3. Drawing: `drawModel` sets the five weight uniforms before every part instead of once per strip.
+   PBR gets zeros and NPR ones as before. Hybrid gets the material's own weights when `own` is on,
+   otherwise the model-wide sliders. The ground is drawn with no list, so it always follows the
+   model-wide sliders. Tone mapping is a pass over the whole picture after the scene, so it cannot
+   differ per material and its slider stays model-wide. A material left alone gets exactly the
+   same numbers as before, so its pixels do not change.
+4. Panel, under the Blend sliders: a filter box with a Reset all button, a list about six rows
+   tall (each row a tick for `own`, then the material's number and name; hovering shows the whole
+   name), and the editor for the picked material: Own blend, Flash selected, its own Presets part (the four mixes and the saved
+   presets, weights only) and the five sliders. While a material has no own values, its sliders show the model-wide
+   values; moving one copies them and ticks Own blend, so nothing jumps. The reset arrows of these
+   sliders go back to the model-wide value.
+5. Resets: unticking Own blend clears one material, the list's Reset all clears the shown model,
+   the Blend header arrow clears the shown model together with the model-wide sliders, and the
+   panel's Reset all clears every model.
+6. Presets stay model-wide: the Mix row and the saved presets in the Blend section's Presets
+   only set the model-wide sliders, so materials with their own values keep them. In the material
+   editor's Presets, a saved preset sets only the material's five weights, and Save current saves
+   a normal preset whose five weights are the material's and the rest the current model-wide
+   settings. So there is one list for both levels and the saved presets file did not change; old
+   files still load.
+7. Names: ImGui's own font only has Latin letters. At start, `setupUi` adds that font itself
+   (`AddFontDefault`, the same one ImGui would pick) and merges in the first system font found
+   from a short list (`CJK_FONT_FILES`: Microsoft YaHei, Yu Gothic, Meiryo, PingFang, Hiragino,
+   Noto Sans CJK) with `ImFontConfig::MergeMode`. Merging only fills in letters the first font does
+   not have, so the Latin text stays the same. ImGui 1.92 and later draws each letter into its
+   texture the first time it is shown, so no letter ranges are needed. The font file is read
+   into memory (about 20 MB for Microsoft YaHei), which costs about 10 ms at start. Without such a
+   font the names show `?` for every non-Latin letter; the number in front of each name keeps
+   such rows apart, and the flash shows which part a row is: clicking a row or Flash selected
+   makes the shader mix the picked material's color 70 % toward pink for 1.5 seconds, pulsing
+   three times (`uFlash`, set per part like the weights). A line break or other control character
+   in a name also shows as `?`, so every row stays one line. A `#` in a name is shown as it is: the
+   row is an empty selectable with the text drawn over it, because ImGui reads `##` in a label as
+   the start of its ID. The filter text and the flash are cleared when the shown model changes, and
+   the model switch happens before the panel is built, so the panel never shows the old model's
+   list over the new one.
+8. A shorter panel: the old Presets section moved into Blend as a Presets part, and Materials and
+   the material editor's Presets are parts too (`subPart` in `ui.cpp`, an ImGui tree node without
+   indent, so the sliders keep their width). Every section and part starts closed and ImGui keeps
+   each one's open state while the program runs. The Materials part has one ID for every model
+   (`Materials###materials`), so switching models, even through the sphere which has no Materials
+   part, never opens or closes it. The new panel order is View, Blend, then Model and the rest.
+
+**Choices and why** (for the slides):
+
+- **Override, not multiply.** A material's own values replace the model-wide ones. Multiplying
+  would be harder to explain and could never reach full NPR while the model-wide slider is under
+  1. Game engines' material instances also override their parent's values (from memory).
+- **Weights only.** Only the five blend weights are per material. The toon settings (bands,
+  highlight) stay model-wide, which keeps the panel to one small editor.
+- **Uniforms per part, no shader change for the blend.** The renderer already set each material's
+  factors and textures before each part, so five more uniforms there cost almost nothing, and the
+  shader stays the same for every part. The only shader addition is the flash tint.
+- **One list and one editor.** Characters can have twenty or more materials. One line per
+  material and one set of sliders keeps the panel short, and the filter finds a material by name.
+- **Kept while the program runs, not saved.** Material names and counts belong to one file, so
+  values are kept per file path and only in memory. Saving them by name in the saved presets
+  would be possible later.
+- **Everything starts closed.** The panel had grown long enough to need a lot of scrolling;
+  with all sections closed the user opens only what the moment needs, and they stay that way.
+- **One saved list for both levels.** Materials get saved presets without a second file or a new
+  file format: a preset saved from a material is an ordinary preset, and a material only takes its
+  five weights.
+- **A system font for Chinese and Japanese names.** Models made with Chinese or Japanese tools
+  often name their materials in those letters. Borrowing the font that comes with the system adds
+  nothing to the repository and needs no font license or credit; shipping a font with these
+  letters would add several MB. The cost is about 20 MB of memory, and on a system without one of
+  the listed fonts the names fall back to `?`.
+- **Flash instead of click-to-pick.** A tint shows on screen which part a name belongs to with no
+  picking pass; clicking a part on the model to pick its material could come later.
+
+---
+
 ## Sources
 
 - LearnOpenGL, the PBR chapters (theory, lighting, IBL) and the shadow mapping chapter, for the

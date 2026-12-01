@@ -538,9 +538,47 @@ int main(int argc, char** argv) {
       continue;
     }
 
+    // Load the model picked in the menu
+    // If it does not load, the model that was shown stays and the menu goes back to it.
+    // This comes before the panel is built, so the panel never shows the Materials list of the
+    // old model over the new one.
+    if (settings.modelChoice != shownChoice) {
+      if (settings.modelChoice == MODEL_SPHERE || settings.modelChoice == MODEL_SPHERE_GRID) {
+        // The sphere or the sphere grid, which are already loaded
+        deleteModel(fileModel);
+        shownChoice = settings.modelChoice;
+        modelMessage = "";
+        settings.shownModelFile = "";
+        settings.selectedMaterial = 0;
+        settings.flashStrength = 0.0f;
+      } else {
+        const std::string& path = modelPaths[settings.modelChoice];
+        Model newModel = loadModel(path);
+        if (newModel.parts.empty()) {
+          modelMessage = "Could not load " + modelNames[settings.modelChoice] + ": " + newModel.error;
+          settings.modelChoice = shownChoice;
+        } else {
+          deleteModel(fileModel);
+          fileModel = newModel;
+          shownChoice = settings.modelChoice;
+          modelMessage = "";
+          // The per-material blend values of this file stay in settings.materialBlends under its
+          // path, so a model shown before gets its own values back. The full path is used, so
+          // the same file gets the same values however its path was typed.
+          std::error_code error;
+          std::filesystem::path fullPath = std::filesystem::weakly_canonical(path, error);
+          settings.shownModelFile = error ? path : fullPath.string();
+          settings.selectedMaterial = 0;
+          settings.flashStrength = 0.0f;
+        }
+      }
+    }
+
     // Build the panel first so it knows whether it has the mouse this frame
     // before the camera and the keys look at the input.
-    buildUi(settings, camera, modelNames, modelMessage);
+    // The Materials list shows the materials of a model file; the sphere and sphere grid have none
+    const Model* materialModel = settings.shownModelFile.empty() ? nullptr : &fileModel;
+    buildUi(settings, camera, modelNames, modelMessage, materialModel);
 
     // Keys are ignored while a number is being typed into the panel
     bool typing = uiWantsKeyboard();
@@ -558,29 +596,6 @@ int main(int argc, char** argv) {
                     brdfLookupTable, emptyVertexArray);
     }
     reloadKeyWasDown = reloadKeyDown;
-
-    // Load the model picked in the menu
-    // If it does not load, the model that was shown stays and the menu goes back to it.
-    if (settings.modelChoice != shownChoice) {
-      if (settings.modelChoice == MODEL_SPHERE || settings.modelChoice == MODEL_SPHERE_GRID) {
-        // The sphere or the sphere grid, which are already loaded
-        deleteModel(fileModel);
-        shownChoice = settings.modelChoice;
-        modelMessage = "";
-      } else {
-        const std::string& path = modelPaths[settings.modelChoice];
-        Model newModel = loadModel(path);
-        if (newModel.parts.empty()) {
-          modelMessage = "Could not load " + modelNames[settings.modelChoice] + ": " + newModel.error;
-          settings.modelChoice = shownChoice;
-        } else {
-          deleteModel(fileModel);
-          fileModel = newModel;
-          shownChoice = settings.modelChoice;
-          modelMessage = "";
-        }
-      }
-    }
 
     // Build the cubemap of the environment picked in the menu
     if (settings.environmentChoice != shownEnvironment) {

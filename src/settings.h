@@ -2,6 +2,10 @@
 
 #include <glm/glm.hpp>
 
+#include <map>
+#include <string>
+#include <vector>
+
 // The first two entries of the model menu, which are built by the program and not loaded from files
 const int MODEL_SPHERE = 0;
 const int MODEL_SPHERE_GRID = 1;
@@ -28,6 +32,15 @@ const int SHADOW_MAP_SIZES[SHADOW_MAP_SIZE_COUNT] = { 1024, 2048, 4096 };
 
 // Number of blend sliders: shadow, diffuse, specular, ambient and reflections
 const int WEIGHT_COUNT = 5;
+
+// The blend sliders of one material of a model file
+// When own is ticked the Hybrid view draws the material with these five weights instead of the
+// model-wide ones. The weights are copied from the model-wide sliders when own is ticked, so
+// nothing jumps.
+struct MaterialBlend {
+  bool own = false;
+  float weights[WEIGHT_COUNT] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+};
 
 // Every value the control panel can change
 // The panel writes these and the drawing code reads them.
@@ -136,6 +149,18 @@ struct Settings {
   // 0 shows it like the PBR view and 1 like the NPR view.
   // When the NPR view uses tone mapping too, both ends are the same.
   float toneMappingWeight = 0.5f;
+
+  // Blend sliders of each material, one list per model file, found by the file's path
+  // They are kept while the program runs, so switching back to a model brings its values back.
+  // A model only ever reads its own list. The sphere and the sphere grid have none.
+  std::map<std::string, std::vector<MaterialBlend>> materialBlends;
+  // Path of the shown model file, the key of its list above; empty for the sphere and sphere grid
+  std::string shownModelFile;
+  // Material picked in the Materials list of the panel, a number into the model's material list
+  int selectedMaterial = 0;
+  // How strongly the picked material is tinted right now, from 0 (not at all) to 1
+  // The Flash selected button sets it to 1 and the panel lets it fade out again.
+  float flashStrength = 0.0f;
 
   // Which views are shown side by side, in the order of the view mode menu
   // 0 shows PBR, Hybrid and NPR side by side.

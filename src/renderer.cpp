@@ -246,10 +246,53 @@ void drawShadowMap(GLuint depthProgram, const ShadowMap& shadowMap, const Model&
 }
 
 
+// Blend weights for one kind of view, 0 is physical and 1 is stylized
+// The Hybrid view uses the given weights, which are the model-wide sliders or a material's own.
+static void setViewWeights(GLuint program, int view, const float* hybridWeights) {
+  float weights[WEIGHT_COUNT];
+  for (int i = 0; i < WEIGHT_COUNT; i++) {
+    if (view == VIEW_REALISTIC) {
+      weights[i] = 0.0f;
+    } else if (view == VIEW_TOON) {
+      weights[i] = 1.0f;
+    } else {
+      weights[i] = hybridWeights[i];
+    }
+  }
+  setUniform(program, "uWeightShadow", weights[0]);
+  setUniform(program, "uWeightDiffuse", weights[1]);
+  setUniform(program, "uWeightSpecular", weights[2]);
+  setUniform(program, "uWeightAmbient", weights[3]);
+  setUniform(program, "uWeightReflections", weights[4]);
+}
+
+
 // Draw every mesh of the model with its own material
-static void drawModel(GLuint program, const Model& model, const Settings& settings) {
+// view is the kind of view of this strip. materialBlends are the per-material blend values of the
+// model, or nullptr for a model without them (the sphere, the sphere grid and the ground): then
+// every part uses the model-wide sliders.
+static void drawModel(GLuint program, const Model& model, const Settings& settings, int view,
+                      const std::vector<MaterialBlend>* materialBlends) {
   for (const ModelPart& part : model.parts) {
     const Material& material = part.material;
+
+    // A material with its own blend values uses them, every other part the model-wide sliders.
+    // Only the Hybrid view reads them; PBR stays fully physical and NPR fully stylized.
+    const float* weights = settings.weights;
+    bool ownMaterial = materialBlends != nullptr && part.materialIndex >= 0 &&
+                       part.materialIndex < (int)materialBlends->size();
+    if (ownMaterial && (*materialBlends)[part.materialIndex].own) {
+      weights = (*materialBlends)[part.materialIndex].weights;
+    }
+    setViewWeights(program, view, weights);
+
+    // The material picked in the panel is tinted for a moment when Flash selected is pressed
+    float flash = 0.0f;
+    if (ownMaterial && part.materialIndex == settings.selectedMaterial) {
+      flash = settings.flashStrength;
+    }
+    setUniform(program, "uFlash", flash);
+
     setUniform(program, "uBaseColor", glm::vec3(material.baseColorFactor));
     setUniform(program, "uBaseColorAlpha", material.baseColorFactor.a);
     setUniform(program, "uMetallic", material.metallicFactor);
@@ -310,26 +353,6 @@ static void drawModel(GLuint program, const Model& model, const Settings& settin
 
   // Leave unit 0 active, which is what the panel code expects
   glActiveTexture(GL_TEXTURE0);
-}
-
-
-// Blend weights for one kind of view, 0 is physical and 1 is stylized
-static void setViewWeights(GLuint program, int view, const Settings& settings) {
-  float weights[WEIGHT_COUNT];
-  for (int i = 0; i < WEIGHT_COUNT; i++) {
-    if (view == VIEW_REALISTIC) {
-      weights[i] = 0.0f;
-    } else if (view == VIEW_TOON) {
-      weights[i] = 1.0f;
-    } else {
-      weights[i] = settings.weights[i];
-    }
-  }
-  setUniform(program, "uWeightShadow", weights[0]);
-  setUniform(program, "uWeightDiffuse", weights[1]);
-  setUniform(program, "uWeightSpecular", weights[2]);
-  setUniform(program, "uWeightAmbient", weights[3]);
-  setUniform(program, "uWeightReflections", weights[4]);
 }
 
 
@@ -460,6 +483,13 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
   const int* views = VIEW_MODES[settings.viewMode];
   int count = countViews(views);
 
+  // Per-material blend values of the shown model file, none for the sphere and the sphere grid
+  const std::vector<MaterialBlend>* materialBlends = nullptr;
+  auto found = settings.materialBlends.find(settings.shownModelFile);
+  if (!settings.shownModelFile.empty() && found != settings.materialBlends.end()) {
+    materialBlends = &found->second;
+  }
+
   glUseProgram(program);
   setSharedUniforms(program, model, camera, settings);
   setUniform(program, "uLightMatrix", lightMatrix(model, settings));
@@ -514,14 +544,14 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
     glUseProgram(program);
     setUniform(program, "uProjection", projection);
 
-    setViewWeights(program, views[i], settings);
     setUniform(program, "uModel", fitModelMatrix(model));
-    drawModel(program, model, settings);
+    drawModel(program, model, settings, views[i], materialBlends);
 
-    // The ground is already in place in world space, so it is not moved or scaled
+    // The ground is already in place in world space, so it is not moved or scaled.
+    // It always uses the model-wide blend sliders.
     if (settings.showGround) {
       setUniform(program, "uModel", glm::mat4(1.0f));
-      drawModel(program, ground, settings);
+      drawModel(program, ground, settings, views[i], nullptr);
     }
 
     // The sky goes after the model, so it is only drawn where the model left the far depth.

@@ -80,6 +80,10 @@ uniform float uWeightSpecular;
 uniform float uWeightAmbient;
 uniform float uWeightReflections;
 
+// Tint of the material picked in the panel's Materials list, from 0 (none) to 1, set for a moment
+// by the Flash selected button so it is easy to see which part a material name belongs to
+uniform float uFlash;
+
 
 // Half vector, the direction halfway between the light and the camera
 // Both sides use it for their highlight.

@@ -437,6 +437,7 @@ static void readNode(const aiScene* scene, const aiNode* node, const glm::mat4& 
       continue;
     }
     part.material = materials[source->mMaterialIndex];
+    part.materialIndex = (int)source->mMaterialIndex;
     model.parts.push_back(part);
   }
 
@@ -540,6 +541,7 @@ Model loadModel(const std::string& path) {
   std::vector<Material> materials;
   for (unsigned int i = 0; i < scene->mNumMaterials; i++) {
     materials.push_back(readMaterial(loader, model, scene->mMaterials[i]));
+    model.materialNames.push_back(scene->mMaterials[i]->GetName().C_Str());
   }
 
   // Whether each mesh's vertex color has an alpha. Other formats come with alpha already; for
@@ -558,6 +560,10 @@ Model loadModel(const std::string& path) {
   // Then the meshes, each with its material, going through the nodes from the top one down
   bool firstVertex = true;
   readNode(scene, scene->mRootNode, glm::mat4(1.0f), materials, colorHasAlpha, model, firstVertex);
+  model.materialUsed.assign(model.materialNames.size(), false);
+  for (const ModelPart& part : model.parts) {
+    model.materialUsed[part.materialIndex] = true;
+  }
 
   if (model.parts.empty()) {
     std::printf("Could not load the model %s: it has no triangles\n", path.c_str());
@@ -584,4 +590,6 @@ void deleteModel(Model& model) {
   }
   model.parts.clear();
   model.textures.clear();
+  model.materialNames.clear();
+  model.materialUsed.clear();
 }

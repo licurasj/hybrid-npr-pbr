@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "camera.h"
+#include "model.h"
 #include "settings.h"
 
 struct GLFWwindow;
@@ -27,8 +28,10 @@ void loadSavedPresetList(const std::string& path);
 // Build the control panel for this frame
 // The camera is passed in for the reset button.
 // The model menu shows the model names, and the message under it says why a model did not load.
+// fileModel is the shown model file, whose materials the Materials list shows, or nullptr for the
+// sphere and the sphere grid.
 void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>& modelNames,
-             const std::string& modelMessage);
+             const std::string& modelMessage, const Model* fileModel);
 
 // Draw the control panel on top of the scene
 void drawUi();

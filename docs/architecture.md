@@ -22,18 +22,18 @@ material class hierarchy.
 | Module | Responsible for | Hands on |
 |---|---|---|
 | `main.cpp` | Creates the window, loads everything once, runs the frame loop | Calls the modules below in order |
-| `settings.h` | One plain struct with every value the UI can change: blend weights (five terms plus tone mapping), light direction, shadow settings (on/off, softness, bias, map size), exposure, tone curve and the two tone mapping ticks, ramp choice with each ramp's band edges and band brightness, the toon shadow threshold, toon highlight threshold, strength and the follows-ramp tick, environment choice, background, rotation, intensity and method, view mode, debug view, the grid, ground and axes ticks, the smooth cut-out edges tick | Read by the renderer, written by the UI |
+| `settings.h` | One plain struct with every value the UI can change: blend weights (five terms plus tone mapping), light direction, shadow settings (on/off, softness, bias, map size), exposure, tone curve and the two tone mapping ticks, ramp choice with each ramp's band edges and band brightness, the toon shadow threshold, toon highlight threshold, strength and the follows-ramp tick, environment choice, background, rotation, intensity and method, view mode, debug view, the grid, ground and axes ticks, the smooth cut-out edges tick; the per-material blend values (an Own blend tick and five weights for each material, one list per model file, kept while the program runs), the picked material and its flash strength | Read by the renderer, written by the UI |
 | `camera` | Orbit camera: turns mouse input into a view matrix and a projection matrix | Two matrices to the renderer |
 | `shader` | Reads GLSL files, joins them, compiles, links, reports errors, sets uniforms, reloads on request | A program id |
 | `texture` | Loads images with stb_image and creates GPU textures with the right color space. Loads the `.hdr` environment image and turns it into a cubemap | Texture ids |
 | `environment` | Builds the environment lighting maps from the cubemap (irradiance and prefiltered maps) and the BRDF lookup table, with small fragment-shader passes | Texture ids |
 | `mesh` | Holds one vertex array (positions, normals, UVs) and draws it. Can generate a sphere, the cube for the sky and the flat ground plane | A drawable mesh |
-| `model` | Reads a model file with Assimp (glTF first, but OBJ and FBX work too) and turns it into meshes and materials | A list of mesh and material pairs |
+| `model` | Reads a model file with Assimp (glTF first, but OBJ and FBX work too) and turns it into meshes and materials; each part remembers the number of its material, and the model keeps the material names | A list of mesh and material pairs, the material names |
 | `material.h` | A plain struct: the texture ids and constant factors for one material, plus its glTF alpha mode, alpha cutoff and double-sided flag | Bound by the renderer before drawing |
 | `color` | One small helper, `srgbToLinear`, for colors picked by eye (background, grid, axes, panel colors) | Linear colors |
 | `framebuffer` | Creates the off-screen targets: the HDR target (a 4x multisample float color texture and a multisampled depth buffer) and the shadow map (a depth texture with depth compare on and its own framebuffer) | Framebuffer and texture ids |
 | `renderer` | Runs the passes for one frame: works out the light's box, draws the shadow map, then the scene (model and ground) and the tone mapping | The final image on screen |
-| `ui` | Draws the ImGui control panel: View, Presets and Blend first, then the other sections | Changes to `Settings` |
+| `ui` | Draws the ImGui control panel: View and Blend first, then the other sections, all closed at start. The Blend section holds a Presets part (toon styles, mixes, saved presets) and, for a model file, a Materials part: a list of the model's materials and the blend sliders and presets of the one picked. At start it adds a system font with Chinese and Japanese letters to the panel font when one is found | Changes to `Settings` |
 | `presets` | The built-in presets in two plain tables, toon styles (every NPR shading setting) and mixes (the blend sliders), and the functions that copy one into `Settings`; also reads, writes and applies the saved presets in `saved-presets.txt`, through one list of the 21 settings a saved preset holds | Changes to `Settings`, the saved presets file |
 
 ```mermaid
@@ -232,8 +232,14 @@ Uniforms and bindings   Matrices: model, view, projection, light
                         3 shadow map, 4 environment cubemap, 6 irradiance map,
                         7 prefiltered map, 8 BRDF lookup table, 9 occlusion, 10 emissive
                         Environment rotation, intensity, method and mip counts
-                        Five blend weights, stylized parameters (band count, edges and
-                        brightness, shadow threshold, highlight), debug view number
+                        Stylized parameters (band count, edges and brightness, shadow
+                        threshold, highlight), debug view number
+        |
+        v  renderer, before each part of the model
+Per part                Material factors and textures, alpha and double-sided settings
+                        Five blend weights: the material's own ones when it has them (Hybrid
+                        view only), otherwise the model-wide sliders
+                        Flash tint of the material picked in the panel
         |
         v  mesh.vert, per vertex
 Passed to fragments     World position, world normal, both UV sets, vertex color (white when
@@ -329,6 +335,17 @@ maps made at startup. It is a uniform, so switching costs nothing.
 
 The view modes are not in the shader. The renderer picks which weights to send: zeros, ones, or the
 slider values.
+
+Blend per material works the same way. Before each part of a model file is drawn, the renderer
+sets the five weights again: zeros in the PBR view and ones in the NPR view as always, and in the
+Hybrid view the part's material's own five values when its Own blend tick is on, or the model-wide
+sliders when it is off. The ground always uses the model-wide sliders. The shader does not know
+about materials at all; it only gets different weights for different parts. Tone mapping is one
+pass over the whole picture, so its blend slider stays model-wide. The values live in `Settings`
+in one list per model file, found by the file's full path, so switching back to a model brings its
+values back and a model never sees another model's list. They are not saved to a file. The only
+shader addition is `uFlash`, a short pink tint the renderer turns on for the parts of the material
+picked in the panel when its row is clicked or Flash selected is pressed.
 
 A `uDebugView` uniform makes the shader output one thing on its own: base color, metallic,
 roughness, the normal, shadow visibility, or a single lighting term. We use this to check our work

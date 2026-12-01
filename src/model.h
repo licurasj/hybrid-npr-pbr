@@ -10,9 +10,11 @@
 #include "mesh.h"
 
 // One piece of a model: a mesh and the material it is drawn with
+// materialIndex is the material's place in the file, the same number as in Model::materialNames.
 struct ModelPart {
   Mesh mesh;
   Material material;
+  int materialIndex = 0;
 };
 
 // A model read from a file, as a plain list of mesh and material pairs
@@ -20,6 +22,11 @@ struct ModelPart {
 // so every part is drawn with the same model matrix.
 struct Model {
   std::vector<ModelPart> parts;
+
+  // Name of each material in the order of the file, as the file gives it (UTF-8, may be empty),
+  // and whether any part uses it (Assimp adds an unused default material to some files)
+  std::vector<std::string> materialNames;
+  std::vector<bool> materialUsed;
 
   // Smallest and largest corner of a box around all parts, used to center and scale the model
   glm::vec3 boundsMin = glm::vec3(0.0f);

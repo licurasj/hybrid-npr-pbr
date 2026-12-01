@@ -118,6 +118,9 @@ void main() {
   // Keep the color inside what the HDR picture can hold (see HDR_MAX in environment.glsl)
   fragColor.rgb = min(fragColor.rgb, vec3(HDR_MAX));
 
+  // The flash tint of the picked material, a bright pink no model uses, over every view
+  fragColor.rgb = mix(fragColor.rgb, vec3(1.0, 0.1, 0.7), 0.7 * uFlash);
+
   // Cut-out pixels with no coverage are left out
   if (uAlphaMask == 1 && coverage <= 0.0) {
     discard;
