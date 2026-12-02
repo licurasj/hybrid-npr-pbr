@@ -14,7 +14,9 @@ const int FLOATS_PER_VERTEX = 18;
 // coordinate and a color. glTF lets each texture pick one of two sets of texture coordinates. A mesh with
 // only one set gets a copy of it as the second set, so the shader can always read both.
 // The tangent points along the texture's U direction. Its fourth number is 1 or -1 and says
-// which way the bitangent points, the same way glTF stores tangents. Normal mapping needs it later.
+// which way the bitangent points, the same way glTF stores tangents: the bitangent is
+// cross(normal, tangent) times that number and points up the image (the way V shrinks). A model
+// file without tangents gets all zeros, and the shader then works the tangent out per pixel.
 // The color is the glTF vertex color (red, green, blue, alpha, linear), which multiplies the base
 // color and its alpha. Meshes without one get white, which changes nothing.
 struct Mesh {

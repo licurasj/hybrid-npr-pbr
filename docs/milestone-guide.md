@@ -271,7 +271,9 @@ the curved scale screens and image files use.
       curve, so its darkest colors come out a few levels lighter.
     - Metallic, roughness, normal and shadow are data, so they never get the sRGB step. Metallic
       and roughness show their stored values with no sRGB step, like the Khronos viewer. Normal
-      shows the mesh direction as a color, like its Geometry Normal view. Shadow is ours only.
+      shows the normal the PBR side lights with as a color: with Realistic normal maps on that
+      is the mapped normal, like the Khronos Shading Normal view, and with it off the mesh
+      direction, like its Geometry Normal view (see Normal mapping). Shadow is ours only.
     - The "Tone mapping on debug view" tick decides whether a debug view also gets
       exposure and the curve. It sets itself each time the Debug view menu changes: off for base
       color, metallic, roughness, normal and shadow, on for the diffuse, specular and ambient
@@ -328,7 +330,9 @@ includes Assimp headers; the rest of the program sees the plain `Model` struct.
    - `aiProcess_Triangulate`: polygons become triangles.
    - `aiProcess_GenSmoothNormals`: makes normals if the file has none.
    - `aiProcess_JoinIdenticalVertices`: shares vertices, so the index buffer is actually used.
-   - `aiProcess_CalcTangentSpace`: tangents from the texture coordinates.
+   - (We first also asked for `aiProcess_CalcTangentSpace`, tangents worked out by Assimp. Normal
+     mapping dropped it again: a file's own tangents come through without it, and the shader
+     works out the rest itself.)
    - `aiProcess_FlipUVs`: this one is easy to get wrong. Assimp's glTF importer turns V around
      (`v = 1 - v`) so that V counts from the bottom, like most other formats. FlipUVs turns it
      back, so we get glTF's own UVs, which count from the top of the image.
@@ -368,6 +372,7 @@ includes Assimp headers; the rest of the program sees the plain `Model` struct.
    - Our vertex has 18 floats: position, normal, UV, a tangent as `vec4`, the second UV and the
      vertex color as `vec4` (attributes 0 to 5). The tangent's fourth number is +1 or -1 and says
      on which side the bitangent is, the way glTF stores tangents: `dot(cross(normal, tangent), bitangent) < 0 ? -1 : 1`.
+     A mirrored node turns that sign around (see Normal mapping).
    - glTF lets each texture pick a UV set. The viewer keeps sets 0 and 1; a texture that asks
      for a higher set prints a warning and uses set 0. When a mesh has only one set, copy it into
      the second one, so the shader can always read both. The sphere does the same.
@@ -1513,6 +1518,96 @@ only).
   the listed fonts the names fall back to `?`.
 - **Flash instead of click-to-pick.** A tint shows on screen which part a name belongs to with no
   picking pass; clicking a part on the model to pick its material could come later.
+
+## Normal mapping (Both)
+
+**What gets done.** Models that come with a normal map show its detail (stitching, scratches,
+pressed letters, dents) in the lighting, on the PBR side and on the toon side. A normal map is a
+texture whose color at each texel says which way the surface leans there, compared with the
+smooth mesh. Two switches (one per side) and a strength slider let you show the difference live.
+Models without a normal map, the sphere and the sphere grid look exactly as before.
+
+**Files.** `src/model.cpp` (tangent sign for mirrored nodes, file tangents only), `src/mesh.cpp` (sphere tangent
+sign), `src/material.h`, `src/mesh.h` (comments), `src/settings.h`, `src/ui.cpp`,
+`src/renderer.cpp`, `shaders/mesh.vert`, `shaders/common.glsl`, `shaders/hybrid_main.glsl`.
+
+**How.**
+
+1. **Tangents.** To use the map the shader needs three directions at each point: the normal `n`,
+   the tangent `t` (the way U grows along the surface) and the bitangent `b` (up the image, the
+   way V shrinks: in glTF green means "up"). The loader already stored `t` and a sign `w` per
+   vertex (see glTF loading), and glTF builds `b = cross(n, t) * w`.
+   - A file with its own tangents (FlightHelmet, WaterBottle): Assimp makes its bitangent with
+     the glTF formula, so our sign is the file's.
+   - A file without tangents: the loader stores `w = 0`, and the shader works the tangent out
+     for each pixel (step 3). We first used Assimp's computed tangents here
+     (`aiProcess_CalcTangentSpace`), but a small test model showed two faults: a normal map on the
+     second UV set got a frame made from the first set, and where mirrored UVs meet at a fold
+     with shared vertices, one row of triangles got a mixed-up frame (Assimp keeps one tangent per
+     shared vertex).
+   - A mirrored node (a negative scale) turns `cross(n, t)` around but not the bitangent, so the
+     sign of a file tangent is turned around there (the per-pixel way sees the mirrored positions
+     and needs nothing). Checked with NormalTangentTest and NormalTangentMirrorTest given a scale
+     of -1 along X.
+   - The sphere's `w` is -1: its V grows from the top pole down, and `cross(n, t)` points down, so
+     the glTF bitangent (up the image) is the opposite. It has no normal map, so nothing changes
+     on screen; a texture set given to it later will come out the right way round.
+2. `mesh.vert` reads the tangent (attribute 3) and passes `worldTangent = vec4(mat3(uModel) *
+   tangent.xyz, tangent.w)`. A tangent lies along the surface, so it turns with the model
+   matrix itself, not with the inverse transpose the normal uses.
+3. **The mapped normal** (`mappedNormal` in `hybrid_main.glsl`), as in the glTF specification
+   and the Khronos glTF Sample Viewer:
+   - `n = normalize(worldNormal)`; `t = normalize(T - n * dot(n, T))` straightens the
+     interpolated tangent `T` to a right angle with `n` (one Gram-Schmidt step);
+     `b = cross(n, t) * w`.
+   - On a back face of a double-sided part `t`, `b` and `n` are all turned around (glTF asks for
+     the normal; Khronos turns all three), so a dent looks like a dent from both sides.
+   - The texel is moved from 0..1 back to -1..1 and the glTF scale applied:
+     `m = normalize((texel * 2 - 1) * vec3(s, s, 1))` with `s = normalTexture.scale * strength`.
+   - Without file tangents (`w = 0`), `t` and `w` come from the pixel itself, as in the Khronos
+     viewer: `dFdx` and `dFdy` give how the position `p` and the map's own UVs change to the next
+     pixel across and up. Solving the two pairs gives `dp/du` (the tangent) and `dp/dv`; V grows
+     down the image, so `w` is the sign that makes `cross(n, t)` point along `-dp/dv`. This works
+     for either UV set and for mirrored UVs, because it never looks at the triangle's corners.
+     All pixels of such a mesh take this path together, as `dFdx` needs.
+   - `N = normalize(m.x * t + m.y * b + m.z * n)`. A tangent of length 0, or one that runs along
+     the normal, leaves almost nothing after the straightening step, and normalizing that has no
+     defined result. So the shader checks that length first and keeps the plain normal then.
+   - The map is read with the linear format (it holds data, not colors) on texture unit 2, with
+     the material's UV set. A material without a map reads nothing and keeps the plain normal.
+4. **Where it is used.** The shader keeps two copies of the surface: `s` for the PBR terms and
+   `toon` for the stylized ones. Realistic normal maps puts the mapped normal into `s` (Lambert,
+   Cook-Torrance, environment fill light and reflections, and the Normal debug view); Toon
+   normal maps puts it into `toon` (ramp bands, toon highlight, banded sky ambient). The shadow
+   lookup always moves out along the plain normal: the offset only has to leave the real surface,
+   and the bumps would push it a different way at every pixel and add speckles, not detail.
+5. **Panel.** A collapsible Normal maps part in the Blend section, right under the model-wide
+   sliders (the switches decide per side, PBR or NPR, so they sit with the other per-side
+   controls): Realistic normal maps, Toon normal maps (both on) and Normal strength (0 to 2,
+   default 1), defaults in `settings.h`, with reset arrows, covered by the arrow on the Blend
+   header and Reset all. They are not saved in presets: they are a view switch like Smooth
+   cut-out edges, not part of a look.
+
+**Checks.** Both switches off gives the same picture as before this part, pixel for pixel. The
+shadow debug view stays the same with the switches on while the light goes all the way round.
+On the Khronos test models the mapped balls match the real ones, also from behind and with a
+mirrored node. See the reference check for the SciFiHelmet next to the Khronos viewer.
+
+**Choices and why** (for the slides):
+
+- **File tangents first, per pixel otherwise.** File tangents match the tool the map was baked
+  with exactly (the main demo models have them). Without them the frame is worked out per pixel
+  from screen-space derivatives, the Khronos viewer's own fallback. It needs no vertex data and
+  handles any UV set and mirrored UVs, which Assimp's computed tangents got wrong on our test
+  model. Its tangent can change direction where two triangles meet, a small step on very coarse
+  meshes; the normal itself stays smooth, because the tangent is straightened against the
+  blended vertex normal. Neither way is the MikkTSpace frame the glTF specification recommends
+  for files without tangents, so a map baked against MikkTSpace can look slightly off there.
+- **One switch per side.** The toon side can lose detail on its own when the bands get too busy,
+  while the PBR side keeps it.
+- **Strength slider.** Not part of glTF; it multiplies the file's scale so the detail can be
+  exaggerated or flattened for the demo. At 1 the picture is the glTF one.
+- **Plain normal for the shadow offset.** Our own pick, see step 4.
 
 ---
 

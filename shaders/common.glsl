@@ -9,7 +9,7 @@ const float PI = 3.14159265;
 // What every term function knows about the point being shaded
 struct Surface {
   vec3 position;    // world space
-  vec3 N;           // unit surface normal
+  vec3 N;           // unit normal the lighting uses (with the normal map when it is on)
   vec3 V;           // unit direction from the surface to the camera
   vec3 baseColor;   // linear
   float metallic;   // 0 non-metal, 1 metal
@@ -54,6 +54,18 @@ uniform float uOcclusionStrength;
 uniform sampler2D uEmissiveTexture;           // texture unit 10
 uniform int uEmissiveUVSet;
 uniform vec3 uEmissiveFactor;
+
+// Normal map: the direction of the surface's fine bumps, stored as a color (see mappedNormal in
+// hybrid_main.glsl). uHasNormalMap is 0 for a material without one.
+// Scale is the material's own (glTF normalTexture.scale), strength the panel's slider.
+// Each side has its own switch: 1 uses the map in that side's lighting, 0 the plain normal.
+uniform sampler2D uNormalTexture;             // texture unit 2
+uniform int uNormalUVSet;
+uniform int uHasNormalMap;
+uniform float uNormalScale;
+uniform float uNormalStrength;
+uniform int uRealisticNormalMaps;
+uniform int uToonNormalMaps;
 
 // Cut-out (glTF alpha mode Mask): pixels whose alpha is below the cutoff are left out
 // uAlphaMask is 1 for a cut-out material and 0 for the others, which ignore alpha.

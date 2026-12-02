@@ -103,6 +103,14 @@ struct Settings {
   // using the samples of each pixel, instead of a hard stair-stepped cut
   bool smoothCutoutEdges = true;
 
+  // Normal maps: fine bumps and dents from a texture bend the normal used for the lighting
+  // Each side has its own switch, so the realistic and the toon picture can be compared with and
+  // without them. Strength multiplies the bend the file asks for: 0 flat, 1 as the file says,
+  // 2 twice as strong.
+  bool realisticNormalMaps = true;
+  bool toonNormalMaps = true;
+  float normalStrength = 1.0f;
+
   // Material of the sphere, a loaded model uses the values from its file
   glm::vec3 baseColor = glm::vec3(0.8f, 0.3f, 0.2f);
   float metallic = 0.0f;

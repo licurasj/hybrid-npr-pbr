@@ -488,7 +488,9 @@ static bool blendChanged(const Settings& s, const Settings& d) {
       return true;
     }
   }
-  return sliderChanged(s.toneMappingWeight, d.toneMappingWeight, VALUE_FORMAT);
+  return sliderChanged(s.toneMappingWeight, d.toneMappingWeight, VALUE_FORMAT) ||
+         s.realisticNormalMaps != d.realisticNormalMaps || s.toonNormalMaps != d.toonNormalMaps ||
+         sliderChanged(s.normalStrength, d.normalStrength, VALUE_FORMAT);
 }
 
 
@@ -564,6 +566,9 @@ static void resetBlend(Settings& s, const Settings& d) {
     s.weights[i] = d.weights[i];
   }
   s.toneMappingWeight = d.toneMappingWeight;
+  s.realisticNormalMaps = d.realisticNormalMaps;
+  s.toonNormalMaps = d.toonNormalMaps;
+  s.normalStrength = d.normalStrength;
 }
 
 
@@ -1171,7 +1176,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   }
   bool materialsShown = false;
   if (open) {
-    // Presets first, then the model-wide sliders, then the Materials part
+    // Presets first, then the model-wide sliders and Normal maps, then the Materials part
     presetsPart(settings);
 
     // Every row is sized for the longest label, so all bars line up and the reset arrows of
@@ -1204,6 +1209,23 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     // When NPR uses tone mapping is ticked, both ends are the same and this slider changes nothing.
     sliderWithBox("Tone mapping", &settings.toneMappingWeight, defaults.toneMappingWeight,
                   0.0f, 1.0f, VALUE_FORMAT, blendTip);
+
+    // Normal maps of a model file, for each side on its own, and how strong they are
+    // (the sphere has no normal map)
+    if (subPart("Normal maps###normalMaps")) {
+      ImGui::Checkbox("Realistic normal maps", &settings.realisticNormalMaps);
+      ImGui::SetItemTooltip("Use the model's normal maps in the PBR lighting\n"
+                            "(also shown in the Normal debug view)");
+      resetArrow("Realistic normal maps", &settings.realisticNormalMaps, defaults.realisticNormalMaps);
+      ImGui::Checkbox("Toon normal maps", &settings.toonNormalMaps);
+      ImGui::SetItemTooltip("Use the model's normal maps in the toon bands, highlight and banded sky ambient");
+      resetArrow("Toon normal maps", &settings.toonNormalMaps, defaults.toonNormalMaps);
+      // Its label is longer than "Tone mapping", so its bar is a little shorter to leave room
+      ImGui::PushItemWidth(widthForLongLabel("Normal strength"));
+      sliderWithBox("Normal strength", &settings.normalStrength, defaults.normalStrength, 0.0f, 2.0f,
+                    VALUE_FORMAT, "How strongly the normal maps bend the light\n0 = flat, 1 = as in the file");
+      ImGui::PopItemWidth();
+    }
     ImGui::PopItemWidth();
 
     // Own blend sliders for each material of a model file

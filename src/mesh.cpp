@@ -31,10 +31,13 @@ Mesh createSphere(int stacks, int slices, glm::vec3 center, float radius) {
       vertices.push_back((float)i / stacks);
 
       // The tangent points the way U grows, which is around the sphere
+      // V grows from the top pole down, and glTF wants the bitangent to point up the image (the way
+      // V shrinks), which is toward the top pole. cross(normal, tangent) points toward the bottom
+      // pole, so the fourth number is -1.
       vertices.push_back(-glm::sin(phi));
       vertices.push_back(0.0f);
       vertices.push_back(glm::cos(phi));
-      vertices.push_back(1.0f);
+      vertices.push_back(-1.0f);
 
       // The second texture coordinate is a copy of the first one
       vertices.push_back((float)j / slices);

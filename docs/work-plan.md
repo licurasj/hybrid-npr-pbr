@@ -177,7 +177,7 @@ the test materials and come back to it later.
 |---|---|---|---|
 | Ramp presets | A menu of ramps, including a cool-to-warm one | 2 | Ramp shading |
 | Rim light | A bright edge where the surface turns away from the camera | 2 | Ramp shading |
-| Normal mapping | Weave and grain detail on both sides | 4 | glTF loading |
+| Normal mapping | Finished. Weave, grain, stitching and dents show in the lighting on both sides, with a switch for each side and a strength slider under Blend; how it works is in the milestone guide | 4 | glTF loading |
 | Outline | A dark outline around the model in the toon and hybrid views. Each material can have its own outline color and width, e.g. reddish brown around skin and black around cloth, as many anime models set it | 4 to 6 | Ramp shading |
 | Shadow color | The toon bands get a color instead of only a brightness, so shadows can turn warm and rosy on skin rather than just gray-dark, as most toon shaders allow | 1 to 2 | Ramp shading |
 | Smooth toon normals | A toon-only switch that smooths the normals when the model loads, so the bands and the toon highlight form calmer shapes on detailed meshes | 2 to 3 | Ramp shading |

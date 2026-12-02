@@ -139,8 +139,8 @@ so moving the Reflections slider toward NPR fades them out.
 The Shadow slider mixes the soft PBR shadow edge with the hard NPR one.
 The window opens maximized.
 
-Every section of the panel, and every part inside one (such as Presets and Materials in the
-Blend section), starts closed when the viewer starts; click its header to open it. It then stays
+Every section of the panel, and every part inside one (such as Presets, Normal maps and
+Materials in the Blend section), starts closed when the viewer starts; click its header to open it. It then stays
 open or closed the way you left it while the viewer runs, also when you switch models.
 
 ### Presets
@@ -232,6 +232,20 @@ the 4 samples each pixel has (alpha-to-coverage); untick it to see the hard cut.
 see-through materials (glTF alpha mode Blend, such as the vase's glass) are still drawn solid.
 As glTF asks, single-sided parts are not drawn from behind, and double-sided ones are lit the
 same from both sides.
+
+Models that come with normal maps (FlightHelmet, WaterBottle and many other glTF models) show
+their fine bumps and dents in the lighting: stitching, scratches, pressed letters. A normal map is
+a texture that stores, for each texel, which way the surface leans. Three controls in the
+**Normal maps** part of the Blend section, just under the model-wide sliders, change it while you
+watch:
+
+- **Realistic normal maps**: use them in the PBR lighting (also in the Normal debug view).
+- **Toon normal maps**: use them in the toon bands, the toon highlight and the banded sky ambient.
+- **Normal strength** (0 to 2, default 1): 0 makes the surface flat again, 1 is as strong as the
+  file says, 2 twice as strong.
+
+Untick both to see the model exactly as it looks without normal maps. These three are not part
+of the presets; Reset all and the arrow on the Blend header put them back to on, on and 1.
 
 Which Material controls change what: on "Sphere" the Base color, Metallic and Roughness controls
 all apply. On "Sphere grid" only Base color applies (every sphere takes it), because each sphere

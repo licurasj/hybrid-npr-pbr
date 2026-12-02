@@ -33,7 +33,7 @@ material class hierarchy.
 | `color` | One small helper, `srgbToLinear`, for colors picked by eye (background, grid, axes, panel colors) | Linear colors |
 | `framebuffer` | Creates the off-screen targets: the HDR target (a 4x multisample float color texture and a multisampled depth buffer) and the shadow map (a depth texture with depth compare on and its own framebuffer) | Framebuffer and texture ids |
 | `renderer` | Runs the passes for one frame: works out the light's box, draws the shadow map, then the scene (model and ground) and the tone mapping | The final image on screen |
-| `ui` | Draws the ImGui control panel: View and Blend first, then the other sections, all closed at start. The Blend section holds a Presets part (toon styles, mixes, saved presets) and, for a model file, a Materials part: a list of the model's materials and the blend sliders and presets of the one picked. At start it adds a system font with Chinese and Japanese letters to the panel font when one is found | Changes to `Settings` |
+| `ui` | Draws the ImGui control panel: View and Blend first, then the other sections, all closed at start. The Blend section holds a Presets part (toon styles, mixes, saved presets), a Normal maps part and, for a model file, a Materials part: a list of the model's materials and the blend sliders and presets of the one picked. At start it adds a system font with Chinese and Japanese letters to the panel font when one is found | Changes to `Settings` |
 | `presets` | The built-in presets in two plain tables, toon styles (every NPR shading setting) and mixes (the blend sliders), and the functions that copy one into `Settings`; also reads, writes and applies the saved presets in `saved-presets.txt`, through one list of the 21 settings a saved preset holds | Changes to `Settings`, the saved presets file |
 
 ```mermaid
@@ -215,9 +215,9 @@ Files on disk           model.gltf or .glb, with its images
                         or a folder of loose textures (base color, roughness, metallic)
         |
         v  model + texture modules, on the CPU, once at startup
-Loaded data             Mesh: positions, normals, UVs, indices
-                        Material: base color texture (sRGB), metallic-roughness texture (linear),
-                        constant factors
+Loaded data             Mesh: positions, normals, UVs, tangents, indices
+                        Material: base color texture (sRGB), metallic-roughness, normal and
+                        occlusion textures (linear), constant factors
         |
         v  uploaded to the GPU once
 GPU objects             Vertex array with attributes 0 position, 1 normal, 2 UV, 3 tangent,
@@ -234,16 +234,18 @@ Uniforms and bindings   Matrices: model, view, projection, light
                         Environment rotation, intensity, method and mip counts
                         Stylized parameters (band count, edges and brightness, shadow
                         threshold, highlight), debug view number
+                        Normal map switches (Realistic, Toon) and Normal strength
         |
         v  renderer, before each part of the model
-Per part                Material factors and textures, alpha and double-sided settings
+Per part                Material factors and textures, alpha and double-sided settings,
+                        normal map scale and whether the material has a normal map
                         Five blend weights: the material's own ones when it has them (Hybrid
                         view only), otherwise the model-wide sliders
                         Flash tint of the material picked in the panel
         |
         v  mesh.vert, per vertex
-Passed to fragments     World position, world normal, both UV sets, vertex color (white when
-                        the mesh has none)
+Passed to fragments     World position, world normal, world tangent (with its sign), both UV
+                        sets, vertex color (white when the mesh has none)
                         (the position in the light's box is worked out per pixel)
         |
         v  hybrid shader, per pixel
@@ -275,11 +277,18 @@ Before that it handles two things from the glTF material:
 - **Back faces**: single-sided parts have them culled. Double-sided parts are drawn from both
   sides, and on a back face (`gl_FrontFacing` false) the normal is turned around, so the back of
   a leaf is lit like its front.
+- **Normal map**: when the material has one, the normal is bent by it (tangent, bitangent and
+  normal built per pixel, the glTF scale times the Normal strength slider). The tangent comes from
+  the file, or, when the file has none, from how the position and the map's UVs change between
+  neighbouring pixels. The PBR terms get the
+  bent normal when Realistic normal maps is on, the stylized terms when Toon normal maps is on, so
+  the shader keeps a second copy of the surface, `toon`, for the stylized side. The shadow lookup
+  always uses the plain normal. Details in the milestone guide, "Normal mapping".
 
 ```glsl
 struct Surface {
   vec3 position;    // world space
-  vec3 N;           // unit surface normal
+  vec3 N;           // unit normal the lighting uses (with the normal map when it is on)
   vec3 V;           // unit direction from the surface to the camera
   vec3 baseColor;   // linear
   float metallic;   // 0 non-metal, 1 metal
@@ -417,6 +426,10 @@ Kept simple on purpose:
   sample at a time with `texelFetch`. We use it instead of a *resolve*, the usual step that
   averages the samples into a normal texture first, so the model and the background on an edge
   can each get their own treatment before they are averaged.
+- **Normal map, tangent.** A normal map is a texture whose color says which way the surface leans
+  at each texel, so fine bumps light correctly without extra triangles. Its directions are given
+  relative to the surface: along the tangent (the way the texture's U grows), along the bitangent
+  (up the image) and straight out along the normal.
 - **Framebuffer.** An off-screen image the GPU can draw into. Its textures can be read by a later
   pass.
 - **Shadow map.** A depth image drawn from the light. A pixel is in shadow if it is farther from the

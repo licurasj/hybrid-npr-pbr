@@ -19,9 +19,9 @@ struct MaterialTexture {
 };
 
 // Everything one material of a model file says about its surface
-// These are the glTF material inputs. For now the renderer uses the base color, metallic,
-// roughness, occlusion, emissive and the alpha and double-sided settings (Blend is drawn like
-// Opaque); the normal map is loaded so it is ready for later.
+// These are the glTF material inputs. The renderer uses all of them: base color, metallic,
+// roughness, normal map, occlusion, emissive and the alpha and double-sided settings (Blend is
+// drawn like Opaque for now).
 // Each texture is multiplied by its factor in the shader.
 struct Material {
   // Base color and its texture (RGBA)
@@ -34,6 +34,7 @@ struct Material {
   MaterialTexture metallicRoughnessTexture;
 
   // Normal map, id 0 when the material has none (a white texture would bend the normals)
+  // The scale multiplies the sideways part of each normal read from it (glTF normalTexture.scale).
   MaterialTexture normalTexture;
   float normalScale = 1.0f;
 

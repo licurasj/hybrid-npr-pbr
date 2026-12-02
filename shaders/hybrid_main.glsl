@@ -4,11 +4,72 @@
 
 in vec3 worldPos;
 in vec3 worldNormal;
+in vec4 worldTangent;  // the way U grows, w says which way the bitangent points
 in vec2 texCoord;
 in vec2 texCoord1;
 in vec4 vertexColor;  // glTF vertex color, white when the mesh has none
 
 out vec4 fragColor;
+
+
+// Normal with the normal map, from the plain normal N of the surface (already turned around on
+// a back face), the texel read from the map and the texture coordinates the map was read with
+// The map stores a direction in "tangent space": x along the tangent (the way U grows), y along
+// the bitangent (up the image) and z straight out of the surface. Each was moved from -1..1 into
+// a 0..1 color, so it is moved back first. As glTF says, the scale (times our strength slider)
+// multiplies only x and y, then the result is made length 1 again:
+//   n = normalize((texel * 2 - 1) * vec3(scale, scale, 1))
+// The three directions are put together as in the glTF rules and the Khronos glTF Sample
+// Viewer: the bitangent is cross(normal, tangent) times the tangent's fourth number (its side).
+// The tangent is first straightened to a right angle with the normal (one Gram-Schmidt step),
+// because after the blending between corners the two are no longer exactly at a right angle.
+// On a back face the normal, tangent and bitangent are all turned around, so the bump is seen
+// the same way from both sides.
+//
+// A model file without tangents gets side 0 from the loader. Then the tangent is worked out
+// here for each pixel, as the Khronos viewer does: dFdx and dFdy say how the position and the
+// texture coordinates change to the next pixel on the right and the next one up. Solving those
+// two pairs for "how the position changes when U grows" gives the tangent (dPdu), and "when V
+// grows" gives dPdv. V grows down the image, so the bitangent points the other way, and the side
+// is whichever sign makes cross(normal, tangent) point that way. This works for any set of
+// texture coordinates, also mirrored ones, because it never looks at the corners of the triangle.
+vec3 mappedNormal(vec3 N, vec3 texel, vec2 uv) {
+  vec3 n = normalize(worldNormal);
+  vec3 tangent = worldTangent.xyz;
+  float side = worldTangent.w;
+  if (side == 0.0) {
+    // The loader gives every vertex of the mesh side 0, so all pixels of the mesh come here
+    // together, as dFdx and dFdy need
+    vec3 dpdx = dFdx(worldPos);
+    vec3 dpdy = dFdy(worldPos);
+    vec2 duvdx = dFdx(uv);
+    vec2 duvdy = dFdy(uv);
+    float det = duvdx.x * duvdy.y - duvdy.x * duvdx.y;
+    if (det == 0.0) {
+      // The texture coordinates do not change across the pixel (or the mesh has none)
+      return N;
+    }
+    tangent = (dpdx * duvdy.y - dpdy * duvdx.y) / det;
+    vec3 dpdv = (dpdy * duvdx.x - dpdx * duvdy.x) / det;
+    side = (dot(cross(n, tangent), -dpdv) < 0.0) ? -1.0 : 1.0;
+  }
+  vec3 t = tangent - n * dot(n, tangent);
+  // A tangent of length 0 or one that runs along the normal leaves almost nothing after the step
+  // above. There is no direction to bend the normal in then, so the plain normal is kept.
+  if (length(t) <= 0.001 * length(tangent)) {
+    return N;
+  }
+  t = normalize(t);
+  vec3 b = cross(n, t) * side;
+  if (!gl_FrontFacing) {
+    n = -n;
+    t = -t;
+    b = -b;
+  }
+  float scale = uNormalScale * uNormalStrength;
+  vec3 tangentSpace = normalize((texel * 2.0 - 1.0) * vec3(scale, scale, 1.0));
+  return normalize(tangentSpace.x * t + tangentSpace.y * b + tangentSpace.z * n);
+}
 
 
 void main() {
@@ -21,6 +82,8 @@ void main() {
   if (!gl_FrontFacing) {
     s.N = -s.N;
   }
+  // The plain normal is kept for the shadow lookup (see below)
+  vec3 plainN = s.N;
   s.V = normalize(uCameraPos - worldPos);
   // Each texture reads the first or the second set of texture coordinates
   vec2 baseColorUV = (uBaseColorUVSet == 1) ? texCoord1 : texCoord;
@@ -61,6 +124,21 @@ void main() {
   vec2 emissiveUV = (uEmissiveUVSet == 1) ? texCoord1 : texCoord;
   vec3 emissive = texture(uEmissiveTexture, emissiveUV).rgb * uEmissiveFactor;
 
+  // Normal map. Each side's switch says whether its lighting uses the mapped normal or the plain
+  // one, so the toon side gets its own copy of the surface. Without a map both keep the plain
+  // normal, so models without one look exactly as before.
+  Surface toon = s;
+  if (uHasNormalMap == 1 && (uRealisticNormalMaps == 1 || uToonNormalMaps == 1)) {
+    vec2 normalUV = (uNormalUVSet == 1) ? texCoord1 : texCoord;
+    vec3 mapped = mappedNormal(s.N, texture(uNormalTexture, normalUV).rgb, normalUV);
+    if (uRealisticNormalMaps == 1) {
+      s.N = mapped;
+    }
+    if (uToonNormalMaps == 1) {
+      toon.N = mapped;
+    }
+  }
+
   Light l;
   l.L = normalize(uLightDir);
   l.radiance = uLightRadiance;
@@ -68,14 +146,19 @@ void main() {
   // How much of the direct light reaches this point, from the shadow map
   // Only the light's own terms take it; the fill light and the reflections come from the whole
   // sky, so they are not dimmed by the light's shadow.
-  float vis = shadowVisibility(s.position, s.N);
+  // The lookup is moved out along the plain normal: it only has to leave the real surface, and
+  // the bumps of the normal map would move it in a different direction at every pixel and add
+  // speckles to the shadow, not detail.
+  float vis = shadowVisibility(s.position, plainN);
 
   // Blend each term, 0 is physical and 1 is stylized
   float shadow = mix(shadowPhysical(vis), shadowStylized(vis), uWeightShadow);
-  vec3 diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(s, l, shadow, vis), uWeightDiffuse);
-  vec3 specular = mix(specularPhysical(s, l, shadow), specularStylized(s, l, shadow), uWeightSpecular);
-  vec3 ambient = mix(ambientPhysical(s), ambientStylized(s), uWeightAmbient);
-  vec3 reflections = mix(reflectionsPhysical(s), reflectionsStylized(s), uWeightReflections);
+  // The physical terms light the surface s, the stylized terms the surface toon (they differ only
+  // in the normal, see the normal map above).
+  vec3 diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(toon, l, shadow, vis), uWeightDiffuse);
+  vec3 specular = mix(specularPhysical(s, l, shadow), specularStylized(toon, l, shadow), uWeightSpecular);
+  vec3 ambient = mix(ambientPhysical(s), ambientStylized(toon), uWeightAmbient);
+  vec3 reflections = mix(reflectionsPhysical(s), reflectionsStylized(toon), uWeightReflections);
 
   // Debug views show one value on its own, in the same order as the debug view menu
   // The numbers are kept in step by hand with DEBUG_VIEW_NAMES in src/ui.cpp and the DEBUG_
@@ -93,6 +176,7 @@ void main() {
     fragColor = vec4(vec3(s.roughness), 1.0);
   } else if (uDebugView == 5) {
     // Move the normal from minus 1 to 1 into the 0 to 1 color range
+    // It is the normal of the physical side: with the normal map when Realistic normal maps is on.
     fragColor = vec4(s.N * 0.5 + 0.5, 1.0);
   } else if (uDebugView == 6) {
     // The value in the texture, before the strength

@@ -10,8 +10,11 @@ sky in both. The short version:
   small difference in how each viewer turns numbers into screen colors (the display step,
   explained below).
 - **The lit picture is close but not identical.** Every difference has a cause we showed or a
-  likely one. Two causes are shown by a number or a picture (the display step and the missing
-  normal maps); the others are likely but not proven.
+  likely one. Two causes are shown by a number or a picture (the display step and the normal
+  maps, which we did not have at first); the others are likely but not proven.
+- **Normal maps, added later,** close most of the gap on the SciFiHelmet: model pixels within 8
+  levels of the reference went from 54 % to 88 % in the three-quarter close-up (see Normal maps
+  below; the other pictures and numbers on this page were taken before normal maps).
 - **Sky rotation:** the two viewers count the angle in opposite directions. Our Rotation 270
   gives the closest match to the reference's default.
 - **Map size:** the reference's sky and mirror look a little softer than ours, most likely from
@@ -92,10 +95,11 @@ the bottom row is its Geometry Normal view (see Normal below).*
   the display step predicts for that gray.
 - **Emissive** (light the surface gives off by itself). In the side view that shows the glow,
   10 253 of the 10 254 glowing pixels are within 1 level (one is off by 2).
-- **Normal.** Our Normal view shows the smooth surface direction of the mesh, because we do not
-  use normal maps yet. A normal map is a texture that stores small bumps and grooves as tilted
-  surface directions. So we compared against the reference's "Geometry Normal" view, which shows
-  the same thing.
+- **Normal.** At the time of this check our Normal view showed the smooth surface direction of
+  the mesh, because we did not use normal maps yet. A normal map is a texture that stores small
+  bumps and grooves as tilted surface directions. So we compared against the reference's
+  "Geometry Normal" view, which shows the same thing. Our viewer now uses normal maps, and with
+  Realistic normal maps unticked its Normal view is still that same picture.
 - **Small spread when a texture is tiny on screen.** On the SciFiHelmet seen whole, only 78 % of
   base color pixels are within 1. Here the textures are shrunk a lot, and the spread is most
   likely because each viewer picks and blends a different mip level. A mip level is one of the
@@ -138,15 +142,30 @@ Shown by a number or picture:
 - **Display step.** Without the correction above, our sky is 7.6 levels darker on average than
   the reference's. With it, the difference is 0.0 to 0.1 level on all four front shots. This also
   shows that exposure, the tone curve and the sky brightness are the same on both sides.
-- **Normal maps.** We do not use them, so the SciFiHelmet loses its panel grooves, vents and
-  bevels. It has the biggest spread of all models: its bright parts are 4-5 % darker in the
-  reference and its dark parts 21-25 % lighter, which fits the bumps breaking up the reflections
-  (not measured separately). The same effect is smaller on WaterBottle (scratches, raised logo)
-  and Avocado. The spheres have no textures at all and match best.
+- **Normal maps.** At first we did not use them, so the SciFiHelmet lost its panel grooves,
+  vents and bevels. It had the biggest spread of all models: its bright parts were 4-5 % darker
+  in the reference and its dark parts 21-25 % lighter, which fits the bumps breaking up the
+  reflections. The same effect is smaller on WaterBottle (scratches, raised logo) and Avocado. The
+  spheres have no textures at all and match best.
 
-  ![SciFiHelmet close-up: our viewer without normal maps, the reference with them](images/reference-check/normal-maps.jpg)
+  We later added normal maps and took the three-quarter close-up again with them off and on. The
+  camera was set up again from the numbers we noted the first time, so it is close but not exact:
+  the new picture with normal maps off matches the old one on 99.8 % of the pixels within 2 of 255
+  levels. With them on, the grooves and vents appear
+  where the reference has them, and the numbers over the model (reference minus ours, after the
+  display step) move a long way toward the reference:
 
-  *SciFiHelmet, three-quarter close-up; the table above uses the front shot.*
+  | SciFiHelmet, three-quarter | Normal maps off | Normal maps on |
+  |---|---|---|
+  | Spread of the difference | 29.1 levels | 9.7 levels |
+  | Model pixels within 8 levels | 54 % | 88 % |
+  | Dark parts, brightness ratio (reference / ours) | 1.25 | 1.03 |
+  | Bright parts, brightness ratio | 0.96 | 1.00 |
+
+  ![SciFiHelmet close-up: ours with normal maps off and on, and the reference](images/reference-check/normal-maps.jpg)
+
+  *SciFiHelmet, three-quarter close-up: ours with normal maps off, ours with them on, the
+  reference. The table further up uses the front shot, taken before normal maps.*
 
 Likely, but not proven:
 
@@ -234,7 +253,8 @@ blur level spacing above (not proven).
   answer rests on the comparison with the reference, which also differs in level count.
 - The cause of the small dark-region difference and of the gold bottle's +3.5 %. Isolating them
   would also need a code change.
-- Normal maps. We do not have them yet, so the lit pictures of textured models differ in detail.
+- Normal maps on the other shots. Only the SciFiHelmet three-quarter close-up was taken again
+  with them; the WaterBottle, Avocado and front shots above still show our viewer without them.
 - Our direct light and shadows, the other tone curves and the blurred background. The setup above
   was the only one compared.
 - Other canvas sizes. The reference was captured at one size only.

@@ -373,16 +373,23 @@ static bool readMesh(const aiMesh* source, const glm::mat4& transform, bool colo
       uv1 = glm::vec2(source->mTextureCoords[1][i].x, source->mTextureCoords[1][i].y);
     }
 
-    // Assimp gives a tangent and a bitangent. We keep the tangent and store in the fourth
-    // number whether the bitangent is cross(normal, tangent) (1) or the opposite (-1).
-    // Without texture coordinates there are no tangents, so any direction will do.
-    glm::vec4 tangent(1.0f, 0.0f, 0.0f, 1.0f);
+    // Tangent for the normal map: the direction in which U grows along the surface
+    // When the file has tangents, Assimp gives a tangent and a bitangent made from them with the
+    // glTF rule. We keep the tangent and store in the fourth number whether the bitangent is
+    // cross(normal, tangent) (1) or the opposite (-1), as glTF does. In glTF the bitangent points
+    // up the image (green is "up" in a normal map).
+    // A mirrored node (see above) turns cross(normal, tangent) around but not the way up the
+    // image, so the side is turned around too.
+    // Without tangents in the file the fourth number stays 0, which tells the shader to work the
+    // tangent out for each pixel from the normal map's own texture coordinates (mappedNormal).
+    glm::vec4 tangent(0.0f);
     if (source->HasTangentsAndBitangents()) {
       glm::vec3 t(source->mTangents[i].x, source->mTangents[i].y, source->mTangents[i].z);
       glm::vec3 b(source->mBitangents[i].x, source->mBitangents[i].y, source->mBitangents[i].z);
-      // The side is worked out before the transform. Whether it should change for a mirrored
-      // node is left for normal mapping, the only thing that will use it.
       float side = (glm::dot(glm::cross(normal, t), b) < 0.0f) ? -1.0f : 1.0f;
+      if (mirrored) {
+        side = -side;
+      }
       tangent = glm::vec4(turn * t, side);
     }
 
@@ -508,14 +515,14 @@ Model loadModel(const std::string& path) {
   // - Triangulate: split polygons with more than three corners into triangles
   // - GenSmoothNormals: make normals if the file has none
   // - JoinIdenticalVertices: share vertices between triangles so the index buffer is used
-  // - CalcTangentSpace: work out tangents from the texture coordinates
   // - FlipUVs: Assimp hands out texture coordinates with V counting from the bottom of the image,
   //   for every format (it turns the glTF ones around to get there). Flipping them makes V count
   //   from the top again, which matches images uploaded first row first, as we do.
   //   So the images themselves are never flipped.
   // The node transforms, which put each mesh where the file wants it, are applied by readNode.
+  // Tangents are taken only from the file; without them the shader works them out (see readMesh).
   unsigned int steps = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_JoinIdenticalVertices |
-                       aiProcess_CalcTangentSpace | aiProcess_FlipUVs;
+                       aiProcess_FlipUVs;
 
   Assimp::Importer importer;
   const aiScene* scene = importer.ReadFile(path, steps);

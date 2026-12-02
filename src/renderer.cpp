@@ -117,6 +117,12 @@ static void setSharedUniforms(GLuint program, const Model& model, const Camera& 
   setUniform(program, "uMetallicRoughnessTexture", 1);
   setUniform(program, "uOcclusionTexture", 9);
   setUniform(program, "uEmissiveTexture", 10);
+  setUniform(program, "uNormalTexture", 2);
+
+  // Normal maps on each side and how strong they are
+  setUniform(program, "uRealisticNormalMaps", settings.realisticNormalMaps ? 1 : 0);
+  setUniform(program, "uToonNormalMaps", settings.toonNormalMaps ? 1 : 0);
+  setUniform(program, "uNormalStrength", settings.normalStrength);
 
   // Shadow of the light, read from texture unit 3
   setUniform(program, "uShadowMap", 3);
@@ -305,6 +311,12 @@ static void drawModel(GLuint program, const Model& model, const Settings& settin
     setUniform(program, "uMetallicRoughnessUVSet", material.metallicRoughnessTexture.uvSet);
     setUniform(program, "uOcclusionUVSet", material.occlusionTexture.uvSet);
     setUniform(program, "uEmissiveUVSet", material.emissiveTexture.uvSet);
+    setUniform(program, "uNormalUVSet", material.normalTexture.uvSet);
+
+    // A material without a normal map has no texture for it (a white one would tilt the normals),
+    // so the shader is told to keep the plain normal
+    setUniform(program, "uHasNormalMap", material.normalTexture.id != 0 ? 1 : 0);
+    setUniform(program, "uNormalScale", material.normalScale);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, material.baseColorTexture.id);
@@ -314,6 +326,8 @@ static void drawModel(GLuint program, const Model& model, const Settings& settin
     glBindTexture(GL_TEXTURE_2D, material.occlusionTexture.id);
     glActiveTexture(GL_TEXTURE10);
     glBindTexture(GL_TEXTURE_2D, material.emissiveTexture.id);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, material.normalTexture.id);
 
     // Cut-out materials leave out pixels below their alpha cutoff (see hybrid_main.glsl).
     // Blend materials are drawn opaque for now, like Opaque ones.
