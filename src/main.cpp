@@ -69,6 +69,42 @@ const char* ENVIRONMENT_FILES[ENVIRONMENT_COUNT] = {
   "belfast_sunset_puresky_2k.hdr",
 };
 
+// A texture set for the sphere: its folder in assets/materials, how many times it repeats around
+// the sphere (U) and from pole to pole (V), and its metallic value
+// U goes around a full circle and V only half of one, so U repeats twice as often as V and the
+// tiles are about square at the equator (they get narrower toward the poles). Whole numbers leave
+// no seam where the texture wraps around. The repeats are picked by eye so each texture looks
+// about the right size on the sphere.
+// The metallic value multiplies the blue channel of arm.jpg. It is 0 for the materials that are
+// not metal, because JPEG compression leaks a little of the other channels into blue there.
+struct SphereMaterialSet {
+  const char* folder;
+  glm::vec2 repeat;
+  float metallic;
+};
+
+// In the same order as SPHERE_MATERIAL_NAMES in settings.h; Plain has no folder
+// All seven sets are from Poly Haven or ambientCG, see assets/CREDITS.md.
+const SphereMaterialSet SPHERE_MATERIAL_SETS[SPHERE_MATERIAL_COUNT] = {
+  { "", glm::vec2(1.0f, 1.0f), 0.0f },        // Plain
+  { "cloth", glm::vec2(12.0f, 6.0f), 0.0f },
+  { "leather", glm::vec2(6.0f, 3.0f), 0.0f },
+  { "metal", glm::vec2(4.0f, 2.0f), 1.0f },
+  { "stone", glm::vec2(4.0f, 2.0f), 0.0f },
+  { "wood", glm::vec2(6.0f, 3.0f), 0.0f },
+  { "velvet", glm::vec2(8.0f, 4.0f), 0.0f },
+  { "gold", glm::vec2(2.0f, 1.0f), 1.0f },
+};
+
+// The three textures of one set, 0 until the set is first picked
+// arm.jpg holds ambient occlusion in red, roughness in green and metallic in blue, the same
+// layout as glTF, so it serves as both the occlusion and the metallic-roughness texture.
+struct SphereTextures {
+  GLuint baseColor = 0;
+  GLuint normal = 0;
+  GLuint arm = 0;
+};
+
 
 // Function declarations
 
@@ -87,6 +123,10 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
 // Textures
 // Load an environment image, or a plain gray environment if the file cannot be read
 EnvironmentMap loadEnvironment(const std::string& path);
+// Load the three textures of a sphere material set, or none if one of them cannot be read
+SphereTextures loadSphereTextures(const std::string& folder);
+// Free the three textures of a set
+void deleteSphereTextures(SphereTextures& textures);
 
 // Models
 // The sphere as a model with one part, drawn with white textures and the panel's material
@@ -235,6 +275,34 @@ EnvironmentMap loadEnvironment(const std::string& path) {
     environment = createPlainEnvironmentMap(0.2f);
   }
   return environment;
+}
+
+// Load the three textures of a sphere material set
+// The base color holds colors, so it is stored as sRGB. The normal map and arm.jpg hold data and
+// are read as they are, like the textures of a model file.
+// If one image cannot be read, the others are freed again and all three ids stay 0.
+SphereTextures loadSphereTextures(const std::string& folder) {
+  TextureSettings colorSettings;
+  colorSettings.srgb = true;
+  TextureSettings dataSettings;
+
+  SphereTextures textures;
+  textures.baseColor = loadTextureFile(folder + "/base_color.jpg", colorSettings);
+  textures.normal = loadTextureFile(folder + "/normal.jpg", dataSettings);
+  textures.arm = loadTextureFile(folder + "/arm.jpg", dataSettings);
+  if (textures.baseColor == 0 || textures.normal == 0 || textures.arm == 0) {
+    deleteSphereTextures(textures);
+  }
+  return textures;
+}
+
+// Free the three textures of a set
+// Deleting texture 0 is ignored by OpenGL, so a set that was never loaded is fine too.
+void deleteSphereTextures(SphereTextures& textures) {
+  glDeleteTextures(1, &textures.baseColor);
+  glDeleteTextures(1, &textures.normal);
+  glDeleteTextures(1, &textures.arm);
+  textures = SphereTextures();
 }
 
 
@@ -470,6 +538,10 @@ int main(int argc, char** argv) {
   Model fileModel;
   int shownChoice = 0;
 
+  // The texture sets for the sphere, each loaded the first time it is picked and kept until the end
+  SphereTextures sphereTextures[SPHERE_MATERIAL_COUNT];
+  int shownMaterial = SPHERE_MATERIAL_PLAIN;
+
   // Why the last model did not load, shown in the panel
   std::string modelMessage;
 
@@ -605,12 +677,54 @@ int main(int argc, char** argv) {
       buildEnvironmentLighting(environment, shaderFolder, emptyVertexArray);
     }
 
-    // The sphere takes its material from the panel
+    // Load the sphere's texture set the first time it is picked
+    // If it cannot be read, the menu goes back to Plain and the panel says why.
+    // A new pick clears the message of an earlier set that could not be read.
+    int materialChoice = settings.sphereMaterialChoice;
+    if (materialChoice != shownMaterial) {
+      modelMessage = "";
+    }
+    if (materialChoice != SPHERE_MATERIAL_PLAIN && sphereTextures[materialChoice].baseColor == 0) {
+      double startTime = glfwGetTime();
+      sphereTextures[materialChoice] =
+          loadSphereTextures(assetFolder + "materials/" + SPHERE_MATERIAL_SETS[materialChoice].folder);
+      if (sphereTextures[materialChoice].baseColor == 0) {
+        modelMessage = std::string("Could not load the ") + SPHERE_MATERIAL_NAMES[materialChoice] + " textures";
+        materialChoice = SPHERE_MATERIAL_PLAIN;
+        settings.sphereMaterialChoice = SPHERE_MATERIAL_PLAIN;
+      } else {
+        std::printf("Loaded the %s textures in %.2f s\n", SPHERE_MATERIAL_NAMES[materialChoice],
+                    glfwGetTime() - startTime);
+      }
+    }
+
+    shownMaterial = materialChoice;
+
+    // Plain: the sphere takes its material from the panel, with white textures and no normal map
     // The panel color is picked by eye, so it is turned into a linear value like the colors of a texture.
     Material& sphereMaterial = sphere.parts[0].material;
-    sphereMaterial.baseColorFactor = glm::vec4(srgbToLinear(settings.baseColor), 1.0f);
-    sphereMaterial.metallicFactor = settings.metallic;
-    sphereMaterial.roughnessFactor = settings.roughness;
+    if (materialChoice == SPHERE_MATERIAL_PLAIN) {
+      GLuint white = sphere.textures[0];
+      sphereMaterial.baseColorFactor = glm::vec4(srgbToLinear(settings.baseColor), 1.0f);
+      sphereMaterial.metallicFactor = settings.metallic;
+      sphereMaterial.roughnessFactor = settings.roughness;
+      sphereMaterial.baseColorTexture.id = white;
+      sphereMaterial.metallicRoughnessTexture.id = white;
+      sphereMaterial.occlusionTexture.id = white;
+      sphereMaterial.normalTexture.id = 0;
+      sphereMaterial.uvScale = glm::vec2(1.0f);
+    } else {
+      // A texture set: the textures give the values, so the factors are 1 (metallic as in the table)
+      const SphereTextures& textures = sphereTextures[materialChoice];
+      sphereMaterial.baseColorFactor = glm::vec4(1.0f);
+      sphereMaterial.metallicFactor = SPHERE_MATERIAL_SETS[materialChoice].metallic;
+      sphereMaterial.roughnessFactor = 1.0f;
+      sphereMaterial.baseColorTexture.id = textures.baseColor;
+      sphereMaterial.metallicRoughnessTexture.id = textures.arm;
+      sphereMaterial.occlusionTexture.id = textures.arm;
+      sphereMaterial.normalTexture.id = textures.normal;
+      sphereMaterial.uvScale = SPHERE_MATERIAL_SETS[materialChoice].repeat;
+    }
 
     // The sphere grid takes only the base color, each sphere keeps its own metallic and roughness
     for (ModelPart& part : sphereGrid.parts) {
@@ -693,6 +807,9 @@ int main(int argc, char** argv) {
   // Free the buffers and shaders while the OpenGL context still exists
   deleteModel(sphere);
   deleteModel(sphereGrid);
+  for (int i = 0; i < SPHERE_MATERIAL_COUNT; i++) {
+    deleteSphereTextures(sphereTextures[i]);
+  }
   deleteModel(ground);
   deleteModel(fileModel);
   deleteEnvironmentMap(environment);

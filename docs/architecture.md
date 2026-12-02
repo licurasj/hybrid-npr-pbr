@@ -238,14 +238,15 @@ Uniforms and bindings   Matrices: model, view, projection, light
         |
         v  renderer, before each part of the model
 Per part                Material factors and textures, alpha and double-sided settings,
-                        normal map scale and whether the material has a normal map
+                        normal map scale and whether the material has a normal map,
+                        texture repeat (uvScale, 1 except for the sphere's texture sets)
                         Five blend weights: the material's own ones when it has them (Hybrid
                         view only), otherwise the model-wide sliders
                         Flash tint of the material picked in the panel
         |
         v  mesh.vert, per vertex
 Passed to fragments     World position, world normal, world tangent (with its sign), both UV
-                        sets, vertex color (white when the mesh has none)
+                        sets times the texture repeat, vertex color (white when the mesh has none)
                         (the position in the light's box is worked out per pixel)
         |
         v  hybrid shader, per pixel
@@ -255,9 +256,13 @@ Linear HDR color        Written to the HDR target, several samples per pixel
 Final pixel             sRGB color in the window
 ```
 
-glTF stores roughness in the green channel and metallic in the blue channel of one texture. Loose
-texture sets that come as separate roughness and metallic images are packed into that same layout
-when they are loaded, so the shader only ever sees one layout.
+glTF stores roughness in the green channel and metallic in the blue channel of one texture. The
+sphere's texture sets in `assets/materials/` come already packed in that layout (`arm.jpg`, with
+ambient occlusion in red), so the shader only ever sees one layout. The built-in sphere is a model
+with one part: on Plain the main loop gives it white textures and the panel's base color, metallic
+and roughness; with a texture set it swaps in the set's three textures, sets base color and
+roughness factors to 1 and metallic to the set's value (0 for the non-metals, 1 for metal and
+gold), so from the renderer on it is drawn like any model part.
 
 ## 5. Inside the hybrid shader
 

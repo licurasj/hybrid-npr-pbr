@@ -10,6 +10,14 @@
 const int MODEL_SPHERE = 0;
 const int MODEL_SPHERE_GRID = 1;
 
+// Entries of the sphere material menu: Plain is the sphere with the panel's material,
+// the others put a texture set from assets/materials onto it (see SPHERE_MATERIAL_SETS in main.cpp)
+const int SPHERE_MATERIAL_PLAIN = 0;
+const int SPHERE_MATERIAL_COUNT = 8;
+const char* const SPHERE_MATERIAL_NAMES[SPHERE_MATERIAL_COUNT] = {
+  "Plain", "Cloth", "Leather", "Metal", "Stone", "Wood", "Velvet", "Gold",
+};
+
 // Entries of the background menu
 const int BACKGROUND_SKY = 0;
 const int BACKGROUND_BLURRED_SKY = 1;
@@ -99,6 +107,10 @@ struct Settings {
   // Which entry of the model menu is shown, see MODEL_SPHERE and MODEL_SPHERE_GRID below
   // The model files come after those two.
   int modelChoice = 0;
+
+  // Which texture set is on the sphere, see SPHERE_MATERIAL_NAMES above
+  // The sphere grid and the model files do not use it.
+  int sphereMaterialChoice = SPHERE_MATERIAL_PLAIN;
 
   // Whether the edges of cut-out parts (leaves, hair cards, labels with holes) are smoothed
   // using the samples of each pixel, instead of a hard stair-stepped cut

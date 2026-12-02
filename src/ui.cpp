@@ -419,7 +419,8 @@ static bool viewChanged(const Settings& s, const Settings& d) {
 }
 
 static bool modelChanged(const Settings& s, const Settings& d) {
-  return s.modelChoice != d.modelChoice || s.smoothCutoutEdges != d.smoothCutoutEdges;
+  return s.modelChoice != d.modelChoice || s.sphereMaterialChoice != d.sphereMaterialChoice ||
+         s.smoothCutoutEdges != d.smoothCutoutEdges;
 }
 
 // The camera has no number boxes, so any move of at least a hundredth counts
@@ -506,6 +507,7 @@ static void resetView(Settings& s, const Settings& d) {
 
 static void resetModel(Settings& s, const Settings& d) {
   s.modelChoice = d.modelChoice;
+  s.sphereMaterialChoice = d.sphereMaterialChoice;
   s.smoothCutoutEdges = d.smoothCutoutEdges;
 }
 
@@ -1239,8 +1241,8 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     sliderWithBox("Tone mapping", &settings.toneMappingWeight, defaults.toneMappingWeight,
                   0.0f, 1.0f, VALUE_FORMAT, blendTip);
 
-    // Normal maps of a model file, for each side on its own, and how strong they are
-    // (the sphere has no normal map)
+    // Normal maps of a model file or a sphere material, for each side on its own, and how strong
+    // they are (the Plain sphere has no normal map)
     if (subPart("Normal maps###normalMaps")) {
       ImGui::Checkbox("Realistic normal maps", &settings.realisticNormalMaps);
       ImGui::SetItemTooltip("Use the model's normal maps in the PBR lighting\n"
@@ -1288,6 +1290,14 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
       ImGui::EndCombo();
     }
     resetArrow("Model", &settings.modelChoice, defaults.modelChoice);
+
+    // A texture set for the sphere, only shown while the sphere is picked
+    // The main loop loads the set the first time it is picked.
+    if (settings.modelChoice == MODEL_SPHERE) {
+      ImGui::Combo("Sphere material", &settings.sphereMaterialChoice, SPHERE_MATERIAL_NAMES, SPHERE_MATERIAL_COUNT);
+      ImGui::SetItemTooltip("Put a texture set on the sphere: base color, normal map, occlusion, roughness and metallic");
+      resetArrow("Sphere material", &settings.sphereMaterialChoice, defaults.sphereMaterialChoice);
+    }
 
     ImGui::Checkbox("Smooth cut-out edges", &settings.smoothCutoutEdges);
     ImGui::SetItemTooltip("Soften the edges of cut-out parts such as leaves, instead of a hard cut");
@@ -1419,11 +1429,17 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   if (open) {
     // A model file brings its own base color, metallic and roughness
     // The sphere grid uses the base color and sets metallic and roughness for each sphere itself.
+    // A texture set on the sphere does the same, so the three controls are greyed out then.
+    bool textureSetShown = settings.modelChoice == MODEL_SPHERE &&
+                           settings.sphereMaterialChoice != SPHERE_MATERIAL_PLAIN;
     if (settings.modelChoice == MODEL_SPHERE_GRID) {
       ImGui::TextDisabled("The grid uses only Base color");
     } else if (settings.modelChoice != MODEL_SPHERE) {
       ImGui::TextDisabled("A model file uses its own values");
+    } else if (textureSetShown) {
+      ImGui::TextDisabled("The sphere material uses its own values");
     }
+    ImGui::BeginDisabled(textureSetShown);
     colorBox("Base color", &settings.baseColor);
     resetArrow("Base color", &settings.baseColor, defaults.baseColor);
     // sliderWithBox sizes its bar from the item width, so the narrower width is pushed around it
@@ -1432,6 +1448,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                   "Metal or not. The NPR side uses it only to tint the toon highlight");
     ImGui::PopItemWidth();
     sliderWithBox("Roughness", &settings.roughness, defaults.roughness, 0.0f, 1.0f, VALUE_FORMAT);
+    ImGui::EndDisabled();
   }
 
   // Settings of the stylized side, they work on every model

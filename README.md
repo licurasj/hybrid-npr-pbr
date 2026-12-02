@@ -227,6 +227,22 @@ values and textures.
 "Sphere grid" shows 7 x 7 spheres for checking the PBR shading: metallic goes from 0 in the bottom
 row to 1 in the top row, and roughness from 0 on the left to 1 on the right.
 
+### Sphere materials
+
+While "Sphere" is picked, a **Sphere material** menu under the Model menu puts a real material
+on the sphere: Cloth (denim), Leather, Metal (brushed steel), Stone (red brick), Wood, Velvet or
+Gold (polished). Each one has three textures: its color, a normal map for the fine bumps (weave,
+stitching, bricks and mortar, wood grain) and one image with occlusion, roughness and metallic.
+**Plain** (the default) is the sphere with the Material section's color, metallic and roughness,
+as before. While a texture set is on, those three controls are greyed out, because the textures
+give the values. The Normal maps controls in the Blend section work on the sets too.
+
+The textures repeat a few times around the sphere so they show at a sensible size. At the top
+and bottom of the sphere they squeeze together into rings, because the sphere's texture
+coordinates all meet there. A set loads the first time you pick it. Reset all and the arrow on
+the Model header put the menu back to Plain. The texture sets are from Poly Haven and ambientCG,
+see `assets/CREDITS.md`.
+
 Two test models show cut-outs: GlassVaseFlowers (leaves and petals) and AlphaBlendModeTest (a
 row of boxes with different cutoffs). A cut-out is a material whose see-through texels are not
 drawn at all, such as a leaf painted on a flat card (glTF calls it alpha mode Mask), and its
@@ -251,7 +267,7 @@ Untick both to see the model exactly as it looks without normal maps. These thre
 of the presets; Reset all and the arrow on the Blend header put them back to on, on and 1.
 
 Which Material controls change what: on "Sphere" the Base color, Metallic and Roughness controls
-all apply. On "Sphere grid" only Base color applies (every sphere takes it), because each sphere
+all apply (with Sphere material on Plain). On "Sphere grid" only Base color applies (every sphere takes it), because each sphere
 has its own metallic and roughness. A model file uses none of them; its color, metallic and
 roughness come from the file.
 

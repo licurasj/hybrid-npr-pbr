@@ -180,6 +180,11 @@ void setUniform(GLuint program, const char* name, float value) {
   glUniform1f(glGetUniformLocation(program, name), value);
 }
 
+// Set a two-number vector uniform such as a texture repeat
+void setUniform(GLuint program, const char* name, const glm::vec2& value) {
+  glUniform2fv(glGetUniformLocation(program, name), 1, glm::value_ptr(value));
+}
+
 // Set a vector uniform such as a color or a direction
 void setUniform(GLuint program, const char* name, const glm::vec3& value) {
   glUniform3fv(glGetUniformLocation(program, name), 1, glm::value_ptr(value));

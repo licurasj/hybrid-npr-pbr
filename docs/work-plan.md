@@ -42,7 +42,7 @@ Finished and take your name off again.
 | Term skeleton and comparison view | | Finished |
 | HDR and color | | Finished |
 | glTF loading | | Finished |
-| Test materials | | Not started |
+| Test materials | | Finished |
 | Ramp shading and stylized highlight | | Finished |
 | Cook-Torrance | | Finished |
 | Shadow map | | Finished |

@@ -240,6 +240,7 @@ void drawShadowMap(GLuint depthProgram, const ShadowMap& shadowMap, const Model&
   for (const ModelPart& part : model.parts) {
     const Material& material = part.material;
     setUniform(depthProgram, "uBaseColorUVSet", material.baseColorTexture.uvSet);
+    setUniform(depthProgram, "uUvScale", material.uvScale);
     setUniform(depthProgram, "uBaseColorAlpha", material.baseColorFactor.a);
     setUniform(depthProgram, "uAlphaMask", (material.alphaMode == ALPHA_MASK) ? 1 : 0);
     setUniform(depthProgram, "uAlphaCutoff", material.alphaCutoff);
@@ -306,7 +307,8 @@ static void drawModel(GLuint program, const Model& model, const Settings& settin
     setUniform(program, "uOcclusionStrength", material.occlusionStrength);
     setUniform(program, "uEmissiveFactor", material.emissiveFactor);
 
-    // Each texture says which set of texture coordinates it uses
+    // Each texture says which set of texture coordinates it uses, and all of them repeat the same way
+    setUniform(program, "uUvScale", material.uvScale);
     setUniform(program, "uBaseColorUVSet", material.baseColorTexture.uvSet);
     setUniform(program, "uMetallicRoughnessUVSet", material.metallicRoughnessTexture.uvSet);
     setUniform(program, "uOcclusionUVSet", material.occlusionTexture.uvSet);

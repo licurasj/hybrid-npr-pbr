@@ -10,6 +10,7 @@ layout(location = 5) in vec4 color;
 uniform mat4 uModel;
 uniform mat4 uView;
 uniform mat4 uProjection;
+uniform vec2 uUvScale;  // how many times the textures repeat, 1 for model files
 
 out vec3 worldPos;
 out vec3 worldNormal;
@@ -27,8 +28,9 @@ void main() {
   // The tangent lies along the surface, so it turns with the model matrix itself.
   // Its fourth number is only a sign and stays as it is.
   worldTangent = vec4(mat3(uModel) * tangent.xyz, tangent.w);
-  texCoord = uv;
-  texCoord1 = uv1;
+  // The texture coordinates are scaled here, so every texture of the material repeats the same way
+  texCoord = uv * uUvScale;
+  texCoord1 = uv1 * uUvScale;
   vertexColor = color;
 
   gl_Position = uProjection * uView * world;

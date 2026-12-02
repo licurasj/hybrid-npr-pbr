@@ -23,6 +23,9 @@ void setUniform(GLuint program, const char* name, int value);
 // Set a single number uniform
 void setUniform(GLuint program, const char* name, float value);
 
+// Set a two-number vector uniform such as a texture repeat
+void setUniform(GLuint program, const char* name, const glm::vec2& value);
+
 // Set a vector uniform such as a color or a direction
 void setUniform(GLuint program, const char* name, const glm::vec3& value);
 

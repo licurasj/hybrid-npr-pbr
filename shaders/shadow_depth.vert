@@ -11,14 +11,16 @@ layout(location = 5) in vec4 color;
 
 uniform mat4 uModel;
 uniform mat4 uLightMatrix;
+uniform vec2 uUvScale;  // how many times the textures repeat, 1 for model files
 
 out vec2 texCoord;
 out vec2 texCoord1;
 out vec4 vertexColor;
 
 void main() {
-  texCoord = uv;
-  texCoord1 = uv1;
+  // The texture coordinates are scaled here, so every texture of the material repeats the same way
+  texCoord = uv * uUvScale;
+  texCoord1 = uv1 * uUvScale;
   vertexColor = color;
   gl_Position = uLightMatrix * uModel * vec4(position, 1.0);
 }

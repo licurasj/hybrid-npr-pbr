@@ -46,6 +46,10 @@ struct Material {
   glm::vec3 emissiveFactor = glm::vec3(0.0f);
   MaterialTexture emissiveTexture;
 
+  // How many times the textures repeat along U and V, 1 for model files
+  // Only the sphere's texture sets use other values, so their tiles are not stretched huge.
+  glm::vec2 uvScale = glm::vec2(1.0f);
+
   AlphaMode alphaMode = ALPHA_OPAQUE;
   float alphaCutoff = 0.5f;
   bool doubleSided = false;

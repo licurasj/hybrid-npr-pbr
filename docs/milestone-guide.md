@@ -461,24 +461,40 @@ fix them.
 
 ## Test materials (Both)
 
-**What gets done.** Five loose texture sets (cloth, leather, metal, stone, wood) that can be put on
-the sphere from a menu.
+**What gets done.** Five texture sets (cloth, leather, metal, stone, wood) plus two extra ones
+(velvet for Cloth sheen, polished gold for Toon reflections) that can be put on the sphere from a
+menu. Finished; this is how it was done.
 
-**Files.** `src/texture.cpp`, `src/material.h`, `src/ui.cpp`, `assets/`, `assets/CREDITS.md`.
+**Files.** `assets/materials/`, `assets/CREDITS.md`, `src/main.cpp` (the table of sets, loading,
+putting the textures on the sphere), `src/settings.h` (menu names and default), `src/material.h`
+(`uvScale`), `src/renderer.cpp` and `shaders/mesh.vert`, `shaders/shadow_depth.vert` (the repeat),
+`src/ui.cpp` (the menu).
 
 **How.**
 
-1. Choose sets with a CC0 or CC BY license, 1K or 2K, and add each one's line to `CREDITS.md` in
-   the same commit. Check the license on the download page itself.
-2. Load: `stbi_load(path, &w, &h, &channels, 4)`, upload, `stbi_image_free`.
-3. Pack into the glTF layout. Loose sets come with separate roughness and metallic images. Build
-   one RGBA image where green = roughness and blue = metallic. If a set has no metallic image,
-   fill blue with 0 (or 255 for a pure metal).
-4. Orientation. Decide once whether loose images need `stbi_set_flip_vertically_on_load(true)` for
-   the sphere's UVs, by loading a texture with readable text on it.
-5. `uUvScale` uniform to repeat the texture across the sphere.
-6. UI: `ImGui::Combo` over the list of materials. Selecting one swaps the texture ids in the
-   sphere's `Material`.
+1. Sets: all CC0, from Poly Haven and ambientCG, 1K JPG, each in `assets/materials/NAME/` with
+   `base_color.jpg`, `normal.jpg` (OpenGL style, green up) and `arm.jpg`. The license was read on
+   each site and every set has its line in `CREDITS.md`.
+2. `arm.jpg` is already in the glTF layout: red = ambient occlusion, green = roughness, blue =
+   metallic. Poly Haven ships it ready; for the two ambientCG metals we built it from their
+   roughness and metalness images with red set to white. So the same texture is used as the
+   occlusion and as the metallic-roughness texture, and no packing happens in our code.
+3. Load with `loadTextureFile`, which calls `stbi_load(path, &w, &h, &channels, 4)`: the base
+   color as sRGB, the normal map and `arm.jpg` as plain data. No vertical flip, the same as for
+   glTF images; the bricks and the stitching come out the right way up on the sphere. A set loads
+   the first time it is picked and stays loaded until the program ends.
+4. Repeat: `Material::uvScale` goes to the `uUvScale` uniform, and the vertex shaders multiply the
+   texture coordinates by it. Each set has a fixed whole-number repeat, picked by eye, with U twice
+   V because U goes all the way round the sphere and V only from pole to pole (so tiles are about
+   square at the equator; they get narrower toward the poles). Whole numbers leave no seam where
+   the texture wraps around. Models and Plain use 1.
+5. Metallic: the five non-metal sets get a metallic factor of 0, metal and gold 1. JPEG
+   compression leaks a little of the other channels into blue in the non-metal images, which
+   would otherwise show as faint metallic specks.
+6. UI: `ImGui::Combo("Sphere material", ...)` in the Model section, only while Sphere is picked.
+   Each frame the main loop either gives the sphere the panel's values with white textures
+   (Plain, exactly as before) or the set's three textures with base color and roughness factors
+   of 1 and the set's metallic value, and greys out the Material controls.
 
 ---
 
