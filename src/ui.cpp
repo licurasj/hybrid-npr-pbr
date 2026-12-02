@@ -709,6 +709,7 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
         keepEdgesApart(settings, false);
       } else {
         material->own = true;
+        material->kept = true;
         for (int w = 0; w < WEIGHT_COUNT; w++) {
           material->weights[w] = savedPresets[i].values.weights[w];
         }
@@ -851,12 +852,40 @@ static std::vector<MaterialBlend>* shownMaterialBlends(Settings& settings) {
 }
 
 // Put every material of the shown model back on the model-wide sliders
+// Their kept values are forgotten too, so the next tick starts from the model-wide sliders again.
 static void resetShownMaterials(Settings& settings) {
   std::vector<MaterialBlend>* blends = shownMaterialBlends(settings);
   if (blends != nullptr) {
     for (MaterialBlend& blend : *blends) {
       blend.own = false;
+      blend.kept = false;
     }
+  }
+}
+
+// Called when a material's Own blend tick has just been clicked
+// The first tick copies the model-wide sliders, so nothing jumps; a later tick finds the values
+// kept from before and leaves them as they are.
+static void ownBlendClicked(MaterialBlend& blend, const Settings& settings) {
+  if (blend.own && !blend.kept) {
+    for (int i = 0; i < WEIGHT_COUNT; i++) {
+      blend.weights[i] = settings.weights[i];
+    }
+    blend.kept = true;
+  }
+}
+
+// The flash pulses a few times and then stops; it also stops when another material is picked
+static void updateFlash(Settings& settings, int picked) {
+  double elapsed = ImGui::GetTime() - flashStartTime;
+  bool flashing = elapsed < FLASH_SECONDS && flashModelFile == settings.shownModelFile &&
+                  flashMaterial == picked;
+  if (flashing) {
+    // Starts at full strength and goes down and up FLASH_PULSES times
+    double pulse = elapsed / FLASH_SECONDS * FLASH_PULSES * 2.0 * 3.14159265;
+    settings.flashStrength = (float)(0.5 + 0.5 * std::cos(pulse));
+  } else {
+    settings.flashStrength = 0.0f;
   }
 }
 
@@ -922,16 +951,6 @@ static bool materialsPart(Settings& settings, const Model& model) {
     }
   }
 
-  // A material without its own values follows the model-wide sliders, so its sliders show those
-  for (MaterialBlend& blend : blends) {
-    if (!blend.own) {
-      for (int i = 0; i < WEIGHT_COUNT; i++) {
-        blend.weights[i] = settings.weights[i];
-      }
-    }
-  }
-
-
   // Filter box and the Reset all button of the list on one row
   ImGuiStyle& style = ImGui::GetStyle();
   float resetWidth = ImGui::CalcTextSize("Reset all").x + style.FramePadding.x * 2.0f;
@@ -965,7 +984,9 @@ static bool materialsPart(Settings& settings, const Model& model) {
       }
       ImGui::PushID(i);
       // The tick turns the material's own values on and off, like Own blend below
-      ImGui::Checkbox("##own", &blends[i].own);
+      if (ImGui::Checkbox("##own", &blends[i].own)) {
+        ownBlendClicked(blends[i], settings);
+      }
       ImGui::SetItemTooltip("Ticked: this material has its own blend values");
       ImGui::SameLine();
       // The row is a selectable with no text of its own and the name is drawn over it as plain
@@ -1000,19 +1021,49 @@ static bool materialsPart(Settings& settings, const Model& model) {
   ImGui::SameLine();
   ImGui::TextUnformatted(materialLabel(picked, materialNames[picked]).c_str());
 
-  // Ticking copies the model-wide values (they are already in the sliders), so nothing jumps
-  ImGui::Checkbox("Own blend", &blend.own);
+  if (ImGui::Checkbox("Own blend", &blend.own)) {
+    ownBlendClicked(blend, settings);
+  }
   ImGui::SetItemTooltip("Ticked: the Hybrid view draws this material with its own sliders below.\n"
-                        "Not ticked: it follows the model-wide sliders above.\n"
-                        "Moving a slider below ticks it.");
-  // Flash selected at the right end of the same row
+                        "Not ticked: it follows the model-wide sliders above; its own values\n"
+                        "are kept and come back with the next tick.");
+  // Reset (only while ticked) and Flash selected at the right end of the same row
+  const char* pickedResetText = "Reset";
   const char* flashText = "Flash selected";
+  float pickedResetWidth = ImGui::CalcTextSize(pickedResetText).x + style.FramePadding.x * 2.0f;
   float flashWidth = ImGui::CalcTextSize(flashText).x + style.FramePadding.x * 2.0f;
-  ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - flashWidth);
+  float rowEnd = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+  if (blend.own) {
+    // Whether any of the five differs from the model-wide slider, as the reset arrows test it
+    bool differsFromModel = false;
+    for (int i = 0; i < WEIGHT_COUNT; i++) {
+      if (sliderChanged(blend.weights[i], settings.weights[i], VALUE_FORMAT)) {
+        differsFromModel = true;
+      }
+    }
+    ImGui::SameLine(rowEnd - flashWidth - style.ItemSpacing.x - pickedResetWidth);
+    ImGui::BeginDisabled(!differsFromModel);
+    if (ImGui::Button("Reset##picked")) {
+      // Own blend stays ticked, and the values from before are forgotten
+      for (int i = 0; i < WEIGHT_COUNT; i++) {
+        blend.weights[i] = settings.weights[i];
+      }
+      blend.kept = false;
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Put this material's five sliders back to the model-wide ones");
+  }
+  ImGui::SameLine(rowEnd - flashWidth);
   if (ImGui::Button(flashText)) {
     startFlash(settings.shownModelFile, picked);
   }
   ImGui::SetItemTooltip("Tints this material pink for a moment, to see which part it is");
+
+  // The rest of the editor shows only while the material has its own values
+  if (!blend.own) {
+    updateFlash(settings, picked);
+    return true;
+  }
 
   // Its own Presets part: the four mixes and the saved presets, for this material's five sliders
   // only (Tone mapping and the NPR shading stay model-wide)
@@ -1021,7 +1072,7 @@ static bool materialsPart(Settings& settings, const Model& model) {
     for (int i = 0; i < MIX_PRESET_COUNT; i++) {
       ImGui::PushID("Material mix");
       if (wrappingButton(MIX_PRESETS[i].name, MIX_PRESETS[i].tip, i == 0)) {
-        blend.own = true;
+        blend.kept = true;
         for (int w = 0; w < WEIGHT_COUNT; w++) {
           blend.weights[w] = MIX_PRESETS[i].weights[w];
         }
@@ -1037,36 +1088,14 @@ static bool materialsPart(Settings& settings, const Model& model) {
   ImGui::PushID("Material sliders");
   // The same width as the model-wide sliders, so the bars line up
   ImGui::PushItemWidth(widthForLongLabel("Tone mapping"));
-  bool sliderMoved = false;
   for (int i = 0; i < WEIGHT_COUNT; i++) {
-    float before = blend.weights[i];
     sliderWithBox(labels[i], &blend.weights[i], settings.weights[i], 0.0f, 1.0f, VALUE_FORMAT,
                   blendTip);
-    if (blend.weights[i] != before) {
-      sliderMoved = true;
-    }
   }
   ImGui::PopItemWidth();
   ImGui::PopID();
 
-  // Moving a slider gives the material its own values
-  // Only a change made this frame counts: right after Own blend is unticked the sliders still
-  // hold the old values until the next frame copies the model-wide ones in.
-  if (sliderMoved) {
-    blend.own = true;
-  }
-
-  // The flash pulses a few times and then stops; it also stops when another material is picked
-  double elapsed = ImGui::GetTime() - flashStartTime;
-  bool flashing = elapsed < FLASH_SECONDS && flashModelFile == settings.shownModelFile &&
-                  flashMaterial == picked;
-  if (flashing) {
-    // Starts at full strength and goes down and up FLASH_PULSES times
-    double pulse = elapsed / FLASH_SECONDS * FLASH_PULSES * 2.0 * 3.14159265;
-    settings.flashStrength = (float)(0.5 + 0.5 * std::cos(pulse));
-  } else {
-    settings.flashStrength = 0.0f;
-  }
+  updateFlash(settings, picked);
   return true;
 }
 

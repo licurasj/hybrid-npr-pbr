@@ -1441,7 +1441,8 @@ only).
    order Assimp imports them (`Model::materialNames`). Two parts with the same material share one entry. It also notes
    which materials a part uses (`Model::materialUsed`): Assimp adds an unnamed default material to
    some files (FlightHelmet has one), and the panel leaves unused materials out of the list.
-2. `Settings` gets a `MaterialBlend` per material: an `own` tick and five weights. They sit in a
+2. `Settings` gets a `MaterialBlend` per material: an `own` tick, five weights and a `kept`
+   flag that says the weights hold values from an earlier tick. They sit in a
    `std::map` from the model file's path to that model's list, and `shownModelFile` says which
    list belongs to the model on screen (empty for the sphere and the sphere grid). `main.cpp` sets
    it when a model loads, from the file's full path (`std::filesystem::weakly_canonical`), so the
@@ -1455,13 +1456,18 @@ only).
    same numbers as before, so its pixels do not change.
 4. Panel, under the Blend sliders: a filter box with a Reset all button, a list about six rows
    tall (each row a tick for `own`, then the material's number and name; hovering shows the whole
-   name), and the editor for the picked material: Own blend, Flash selected, its own Presets part (the four mixes and the saved
-   presets, weights only) and the five sliders. While a material has no own values, its sliders show the model-wide
-   values; moving one copies them and ticks Own blend, so nothing jumps. The reset arrows of these
-   sliders go back to the model-wide value.
-5. Resets: unticking Own blend clears one material, the list's Reset all clears the shown model,
-   the Blend header arrow clears the shown model together with the model-wide sliders, and the
-   panel's Reset all clears every model.
+   name), and the editor for the picked material: Own blend and Flash selected on one row, and
+   only while Own blend is ticked a Reset button on that row, its own Presets part (the four mixes
+   and the saved presets, weights only) and the five sliders. Hiding them while unticked keeps the
+   editor short. The first tick copies the model-wide sliders, so nothing jumps. Unticking keeps
+   the material's values and ticking again brings them back, so a quick untick compares the
+   material with the model-wide look without losing its values. The reset arrows of the sliders
+   go back to the model-wide value.
+5. Resets: the editor's Reset puts the picked material's five values back to the model-wide
+   sliders and forgets the kept ones (Own blend stays ticked, like the slider arrows). The list's
+   Reset all unticks every material of the shown model, the Blend header arrow does that together
+   with the model-wide sliders, and the panel's Reset all clears every model. All three also
+   forget the kept values, so the next tick starts from the model-wide sliders again.
 6. Presets stay model-wide: the Mix row and the saved presets in the Blend section's Presets
    only set the model-wide sliders, so materials with their own values keep them. In the material
    editor's Presets, a saved preset sets only the material's five weights, and Save current saves

@@ -352,7 +352,8 @@ sliders when it is off. The ground always uses the model-wide sliders. The shade
 about materials at all; it only gets different weights for different parts. Tone mapping is one
 pass over the whole picture, so its blend slider stays model-wide. The values live in `Settings`
 in one list per model file, found by the file's full path, so switching back to a model brings its
-values back and a model never sees another model's list. They are not saved to a file. The only
+values back and a model never sees another model's list. Unticking keeps a material's values, so
+ticking it again brings them back. They are not saved to a file. The only
 shader addition is `uFlash`, a short pink tint the renderer turns on for the parts of the material
 picked in the panel when its row is clicked or Flash selected is pressed.
 

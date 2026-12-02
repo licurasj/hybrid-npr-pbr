@@ -35,10 +35,11 @@ const int WEIGHT_COUNT = 5;
 
 // The blend sliders of one material of a model file
 // When own is ticked the Hybrid view draws the material with these five weights instead of the
-// model-wide ones. The weights are copied from the model-wide sliders when own is ticked, so
-// nothing jumps.
+// model-wide ones. The first tick copies the model-wide sliders, so nothing jumps. Unticking
+// keeps the weights (kept stays true), so ticking again brings them back.
 struct MaterialBlend {
   bool own = false;
+  bool kept = false;
   float weights[WEIGHT_COUNT] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
 };
 

@@ -187,20 +187,23 @@ sphere and the sphere grid have no materials list.
   switch models.
 - Click a row to pick it; the picked material also flashes pink for a moment, so you can see which
   part of the model it is (**Flash selected** under the list does the same again). Under the list,
-  **Own blend** turns that material's own values on and off. When you tick it, its sliders start at
-  the model-wide values, so nothing jumps; moving one of its sliders ticks it for you.
+  **Own blend** turns that material's own values on and off. Its Presets part, its five sliders and
+  its **Reset** button only show while it is ticked. The first time you tick it, its sliders start
+  at the model-wide values, so nothing jumps. Unticking keeps its values: tick it again and they
+  come back, so you can quickly compare a material with the model-wide look.
 - The picked material has its own **Presets** part with the same four mixes and the same saved
   presets as the Blend section's Presets, but they set only this material's five sliders (Tone
   mapping and the NPR shading are for the whole picture, so they stay model-wide). **Save current**
   there saves a normal saved preset: its five blend sliders are this material's, everything else
   is the current model-wide setting, so it also works in the Blend section's Presets.
 - The five sliders work like the model-wide ones. Their reset arrows go back to the model-wide
-  value. Unticking Own blend puts the material back on the model-wide sliders.
+  value. **Reset** next to Flash selected puts all five back to the model-wide sliders and forgets
+  the kept values; Own blend stays ticked.
 - Only the Hybrid view uses the per-material values; PBR stays fully physical and NPR fully toon.
 - The model-wide sliders, the Mix buttons and the saved presets in the Blend section's Presets only
   change the model-wide values; materials with their own values keep them.
-- **Reset all** next to the filter box puts every material of this model back on the model-wide
-  sliders. The arrow on the Blend header does that too, together with the model-wide sliders, and
+- **Reset all** next to the filter box unticks every material of this model and forgets their kept
+  values. The arrow on the Blend header does that too, together with the model-wide sliders, and
   the panel's Reset all clears the per-material values of every model.
 - The values are kept for each model file while the viewer runs: switch to another model and back,
   and they are still there. They are not saved when you close the viewer.
