@@ -38,17 +38,17 @@ const int TOON_AMBIENT_SKY_BANDED = 2;
 const int SHADOW_MAP_SIZE_COUNT = 3;
 const int SHADOW_MAP_SIZES[SHADOW_MAP_SIZE_COUNT] = { 1024, 2048, 4096 };
 
-// Number of blend sliders: shadow, diffuse, specular, ambient and reflections
-const int WEIGHT_COUNT = 5;
+// Number of blend sliders: shadow, diffuse, specular, ambient, reflections and rim
+const int WEIGHT_COUNT = 6;
 
 // The blend sliders of one material of a model file
-// When own is ticked the Hybrid view draws the material with these five weights instead of the
+// When own is ticked the Hybrid view draws the material with these six weights instead of the
 // model-wide ones. The first tick copies the model-wide sliders, so nothing jumps. Unticking
 // keeps the weights (kept stays true), so ticking again brings them back.
 struct MaterialBlend {
   bool own = false;
   bool kept = false;
-  float weights[WEIGHT_COUNT] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+  float weights[WEIGHT_COUNT] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
 };
 
 // Every value the control panel can change
@@ -104,7 +104,7 @@ struct Settings {
   // mip levels of the environment, the prefiltered method the maps made at startup
   int environmentMethod = METHOD_PREFILTERED;
 
-  // Which entry of the model menu is shown, see MODEL_SPHERE and MODEL_SPHERE_GRID below
+  // Which entry of the model menu is shown, see MODEL_SPHERE and MODEL_SPHERE_GRID above
   // The model files come after those two.
   int modelChoice = 0;
 
@@ -146,6 +146,15 @@ struct Settings {
   float threeBandDark = 0.25f;
   float threeBandMiddle = 0.6f;
   float threeBandLit = 1.0f;
+  // Each band also has a color, which multiplies the base color like the brightness does, so the
+  // darker bands and the cast shadow can turn warm or cool instead of only darker. White leaves
+  // the picture as it is. Picked by eye like the ambient color, so they are sRGB values; the
+  // renderer turns them into linear ones.
+  glm::vec3 twoBandDarkColor = glm::vec3(1.0f, 1.0f, 1.0f);
+  glm::vec3 twoBandLitColor = glm::vec3(1.0f, 1.0f, 1.0f);
+  glm::vec3 threeBandDarkColor = glm::vec3(1.0f, 1.0f, 1.0f);
+  glm::vec3 threeBandMiddleColor = glm::vec3(1.0f, 1.0f, 1.0f);
+  glm::vec3 threeBandLitColor = glm::vec3(1.0f, 1.0f, 1.0f);
   // Shadow visibility where the toon shadow edge sits: a point counts as in shadow when less
   // than this part of the 9 shadow map reads see the light
   float shadowThreshold = 0.5f;
@@ -161,10 +170,27 @@ struct Settings {
   int toonAmbient = TOON_AMBIENT_SKY;
   // Flat ambient color, used only when the toon ambient is Flat
   glm::vec3 ambientColor = glm::vec3(0.2f, 0.2f, 0.2f);
+  // Whether the toon ambient is also tinted by the band colors (not their brightness), so a
+  // colored shadow is not washed out by an untinted fill light
+  bool ambientTakesBandColors = true;
+  // Rim light: a bright edge where the surface turns away from the camera, added on top
+  // Off by default, so the toon picture stays as it was until it is turned on.
+  bool rimOn = false;
+  // Rim color, picked by eye like the band colors, so it is an sRGB value
+  glm::vec3 rimColor = glm::vec3(1.0f, 1.0f, 1.0f);
+  // How far the rim reaches in from the outline: 0 shows nothing, 1 covers the side facing the camera
+  float rimWidth = 0.3f;
+  // Brightness of the rim, 1 is as bright as a white surface facing the light
+  float rimStrength = 1.0f;
+  // Whether the rim shows only where the light reaches (not in shadow, not on the far side)
+  bool rimLitSideOnly = true;
+  // Whether the rim uses the normal map (then it follows Toon normal maps); off it uses the plain
+  // normal, which gives a clean ring instead of specks on bumpy surfaces
+  bool rimUsesNormalMaps = false;
 
-  // Blend weights for shadow, diffuse, specular, ambient and reflections
-  // 0 is physical and 1 is stylized.
-  float weights[WEIGHT_COUNT] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+  // Blend weights for shadow, diffuse, specular, ambient, reflections and rim
+  // 0 is physical and 1 is stylized. The rim has no physical version, so 0 there is no rim.
+  float weights[WEIGHT_COUNT] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
 
   // Blend weight for the tone mapping of the Hybrid view
   // 0 shows it like the PBR view and 1 like the NPR view.

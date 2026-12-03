@@ -1,5 +1,6 @@
 // Stylized side of the hybrid shader
-// Toon diffuse in flat bands and a flat highlight whose size follows the roughness.
+// Toon diffuse in flat bands, a flat highlight whose size follows the roughness, the toon
+// ambient and a rim light along the outline.
 
 
 // Uniforms used only by the stylized side
@@ -11,10 +12,20 @@ uniform int uBandCount;             // 2 or 3 bands in the toon diffuse
 uniform float uFirstEdge;           // where the first band edge sits, 0 to 1
 uniform float uSecondEdge;          // where the second band edge sits, used only with 3 bands
 uniform vec3 uBandBrightness;       // dark, middle and lit band; with 2 bands only x and y are used
+uniform vec3 uDarkBandColor;        // color of each band, linear; white leaves the base color as it is
+uniform vec3 uMiddleBandColor;      // used only with 3 bands
+uniform vec3 uLitBandColor;
+uniform bool uAmbientTakesBandColors; // when on, the toon ambient is tinted by the band colors
 uniform float uShadowThreshold;     // visibility where the toon shadow edge sits, 0 to 1
 uniform float uHighlightThreshold;  // where the highlight edge sits, 0 to 1
 uniform float uHighlightStrength;   // 1 is as bright as a white surface facing the light
 uniform bool uHighlightFollowsRamp; // when on, the highlight is dimmed by the ramp band it is in
+uniform bool uRimOn;                // whether the rim light is drawn at all
+uniform vec3 uRimColor;             // rim color, linear
+uniform float uRimWidth;            // how far the rim reaches in from the outline, 0 to 1
+uniform float uRimStrength;         // 1 is as bright as a white surface facing the light
+uniform bool uRimLitSideOnly;       // when on, the rim shows only where the light reaches
+uniform bool uRimUsesNormalMaps;    // when on, the rim uses the toon normal with the normal map
 
 // Smallest roughness the stylized highlight uses
 // Below about 0.15 the highlight would be smaller than a pixel, so smooth surfaces get a small
@@ -26,6 +37,9 @@ const float TOON_MIN_ROUGHNESS = 0.2;
 // (the highlight value of a fully rough surface is the same everywhere) its change is 0, so a tiny
 // width is kept.
 const float MIN_EDGE_WIDTH = 1e-4;
+
+// Largest width in N.L of the fade at N.L = 0 (see fadeAtTerminator)
+const float MAX_FADE_WIDTH = 0.02;
 
 // Entries of the toon ambient menu
 // The same numbers are in src/settings.h (TOON_AMBIENT_FLAT and the others); change both together.
@@ -65,23 +79,97 @@ float softStep(float edge, float x, float w) {
   return smoothstep(edge - w, edge + w, x);
 }
 
+// Half width of the toon shadow's soft edge
+// Where the visibility jumps from 0 to 1 between two pixels, softWidth gets about 0.7, and the
+// window threshold - w to threshold + w would reach past 0 or 1: a fully shadowed pixel would
+// get some light (up to about 0.45 at Threshold 0.05). Keeping w at most the distance from the
+// threshold to 0 and to 1 keeps visibility 0 fully dark and visibility 1 fully lit.
+// The Threshold slider and the preset loader keep the threshold in 0.05 to 0.95, so w is never 0.
+float shadowWidth(float vis) {
+  return min(softWidth(vis), min(uShadowThreshold, 1.0 - uShadowThreshold));
+}
+
 // Shadow with a sharp edge where the visibility crosses the threshold
 // The edge is softened over about a pixel so it does not look jagged.
 float shadowStylized(float vis) {
-  return softStep(uShadowThreshold, vis, softWidth(vis));
+  return softStep(uShadowThreshold, vis, shadowWidth(vis));
+}
+
+// The blended shadow (physical mixed with toon by the Shadow slider) at visibility v
+// w is the toon edge's half width, given by the caller so that it stays the same for every v.
+float blendedShadowAt(float v, float w) {
+  v = clamp(v, 0.0, 1.0);
+  return mix(v, softStep(uShadowThreshold, v, w), uWeightShadow);
+}
+
+// How much the blended shadow changes from this pixel to the next one in one screen direction
+// d is dFdx(vis) or dFdy(vis), the change of the raw shadow map value to the next pixel. GLSL
+// works d out from a pair of pixels, and this pixel can be either one of the pair, so the
+// neighbour sits at vis + d or at vis - d. Both changes are worked out and the larger one is kept
+// (both have the same sign, as the shadow only grows with the visibility).
+float shadowChange(float vis, float d, float w) {
+  float here = blendedShadowAt(vis, w);
+  float ahead = blendedShadowAt(vis + d, w) - here;
+  float behind = here - blendedShadowAt(vis - d, w);
+  return abs(ahead) > abs(behind) ? ahead : behind;
+}
+
+// Brightness of the bands, from the steps across the first and the second band edge
+// Each step goes from 0 to 1 over about 1.4 pixels (see bandBrightness below).
+float bandBrightnessFromSteps(float first, float second) {
+  float brightness = mix(uBandBrightness.x, uBandBrightness.y, first);
+  if (uBandCount == 3) {
+    brightness = mix(brightness, uBandBrightness.z, second);
+  }
+  return brightness;
 }
 
 // Brightness of the bands at position t, from 0 (dark end) to 1 (lit end)
 // Each band is flat, and each edge goes from one band to the next over about 1.4 pixels.
 // w is the soft half width from softWidth, worked out by the caller.
 float bandBrightness(float t, float w) {
-  float first = softStep(uFirstEdge, t, w);
-  float second = softStep(uSecondEdge, t, w);
-  float brightness = mix(uBandBrightness.x, uBandBrightness.y, first);
+  return bandBrightnessFromSteps(softStep(uFirstEdge, t, w), softStep(uSecondEdge, t, w));
+}
+
+// A step between two values, written so that two equal values give exactly that value back
+// mix(a, b, f) is a * (1 - f) + b * f, which can be off in the last digit when a and b are the
+// same. White bands must give exactly 1, or the default picture would change in a few pixels.
+vec3 stepBetween(vec3 a, vec3 b, float f) {
+  return a + (b - a) * f;
+}
+
+// Color of the bands, from the same steps as bandBrightnessFromSteps
+// Each band's color multiplies the base color, like its brightness does. White everywhere gives
+// exactly 1, so the picture stays as it was without colors.
+vec3 bandColorFromSteps(float first, float second) {
   if (uBandCount == 3) {
-    brightness = mix(brightness, uBandBrightness.z, second);
+    return stepBetween(stepBetween(uDarkBandColor, uMiddleBandColor, first), uLitBandColor, second);
   }
-  return brightness;
+  return stepBetween(uDarkBandColor, uLitBandColor, first);
+}
+
+// Brightness times color of the bands, from the same steps as bandBrightnessFromSteps
+// Each band gets one gain (its brightness times its color), and the gains are blended across the
+// edges. Blending brightness and color separately and multiplying them afterward could make an
+// edge brighter than both bands, when one band is darker but whiter and the other brighter but
+// greyer (a dark white band of 0.25 and a bright grey band of 0.30: blending them separately gives
+// 0.41 halfway, more than both). A blend of the gains stays within the gains of the bands that
+// meet at the pixel (all three, where two edges overlap). White bands give the same numbers as
+// bandBrightnessFromSteps.
+vec3 bandGainFromSteps(float first, float second) {
+  vec3 dark = uBandBrightness.x * uDarkBandColor;
+  if (uBandCount == 3) {
+    vec3 middle = uBandBrightness.y * uMiddleBandColor;
+    vec3 lit = uBandBrightness.z * uLitBandColor;
+    return mix(mix(dark, middle, first), lit, second);
+  }
+  vec3 lit = uBandBrightness.y * uLitBandColor;
+  return mix(dark, lit, first);
+}
+
+// Brightness times color of the bands at position t, like bandBrightness
+vec3 bandGain(float t, float w) {
+  return bandGainFromSteps(softStep(uFirstEdge, t, w), softStep(uSecondEdge, t, w));
 }
 
 // Position in the bands for this pixel, from 0 (dark end) to 1 (lit end)
@@ -92,15 +180,51 @@ float rampPosition(Surface s, Light l, float shadow) {
   return (dot(s.N, l.L) * 0.5 + 0.5) * shadow;
 }
 
+// Steps across the first and the second band edge (x and y) for this pixel, with the shadow
+// The position is t = plain * shadow, where plain is the position without the shadow. Its change
+// to the next pixel is the change of plain times the shadow, plus plain times the change of the
+// shadow (the product rule). The shadow's change is worked out by evaluating the blended shadow
+// at this pixel's and at the neighbour's visibility (shadowChange), with the toon edge width held
+// fixed. Taking dFdx of the shadow itself would be a change of a change, because the toon shadow
+// already used dFdx for its own edge, and GLSL leaves that undefined.
+// So a band edge inside a cast shadow's edge is about as soft as that edge, both where the shadow
+// fades over many pixels and where it jumps from dark to lit between two pixels.
+// A shadow can only lower the band position, never raise it, so each step is kept at or below the
+// same step without the shadow. Without this, a surface just below a band edge (the floor at a low
+// light) got thin bright lines along its cast shadows. Where nothing is in shadow both steps are
+// the same.
+// This must run for every pixel, so not inside an if (dFdx compares with neighbouring pixels).
+vec2 bandSteps(Surface s, Light l, float shadow, float vis) {
+  float t = rampPosition(s, l, shadow);
+  float plain = rampPosition(s, l, 1.0);
+  float plainWidth = softWidth(plain);
+  float toonWidth = shadowWidth(vis);
+  float changeX = dFdx(plain) * shadow + plain * shadowChange(vis, dFdx(vis), toonWidth);
+  float changeY = dFdy(plain) * shadow + plain * shadowChange(vis, dFdy(vis), toonWidth);
+  float w = max(0.7071 * length(vec2(changeX, changeY)), MIN_EDGE_WIDTH);
+  float first = min(softStep(uFirstEdge, t, w), softStep(uFirstEdge, plain, plainWidth));
+  float second = min(softStep(uSecondEdge, t, w), softStep(uSecondEdge, plain, plainWidth));
+  return vec2(first, second);
+}
+
 // Toon diffuse: the light falls into flat bands
 // Metals keep their base color here, a black toon metal would look wrong.
-// The edge width is taken from the position with the raw shadow map value vis, not with the
-// blended shadow. The toon shadow already used dFdx and dFdy for its own soft edge, and GLSL
-// leaves the change of a change (a derivative of a derivative) undefined, so it can differ
-// between graphics cards.
+// Each band's brightness and color multiply together (bandGainFromSteps). A cast shadow lowers the
+// position, so it gets the dark band's color in the same way as the side facing away from the
+// light.
 vec3 diffuseStylized(Surface s, Light l, float shadow, float vis) {
-  float w = softWidth(rampPosition(s, l, vis));
-  return s.baseColor / PI * bandBrightness(rampPosition(s, l, shadow), w) * l.radiance;
+  vec2 steps = bandSteps(s, l, shadow, vis);
+  return s.baseColor / PI * bandGainFromSteps(steps.x, steps.y) * l.radiance;
+}
+
+// Fade from 0 at N.L = 0 to 1 a little way into the lit side, for the highlight and the rim
+// The fade runs over about 1.4 pixels, but over at most MAX_FADE_WIDTH of N.L. With a normal map
+// N.L can jump a lot between two pixels, and the fade would then dim the highlight far into the
+// lit side, not just at its last pixels. On a plain surface the cap only matters on small objects.
+// Like edgeWidth, this must run for every pixel.
+float fadeAtTerminator(float NdotL) {
+  float w = min(2.0 * edgeWidth(NdotL), MAX_FADE_WIDTH);
+  return smoothstep(0.0, w, NdotL);
 }
 
 // Toon highlight: the GGX highlight divided by its peak, cut at a threshold
@@ -128,9 +252,8 @@ vec3 specularStylized(Surface s, Light l, float shadow) {
   float mask = smoothstep(T - 2.0 * w * (1.0 - T), T + 2.0 * w * T, ratio);
 
   // No highlight on the side facing away from the light. Instead of a hard cut at N.L = 0 the
-  // highlight fades out over the last 1.4 pixels or so of the lit side.
-  float NdotL = dot(s.N, l.L);
-  float fade = smoothstep(0.0, 2.0 * edgeWidth(NdotL), NdotL);
+  // highlight fades out over the last 1.4 pixels or so of the lit side (see fadeAtTerminator).
+  float fade = fadeAtTerminator(dot(s.N, l.L));
 
   // Rougher surfaces get a dimmer highlight, like on the physical side
   // Dividing by pi makes strength 1 as bright as a white surface facing the light.
@@ -140,17 +263,47 @@ vec3 specularStylized(Surface s, Light l, float shadow) {
   vec3 tint = mix(vec3(1.0), s.baseColor, s.metallic);
   vec3 highlight = mask * fade * brightness * tint * l.radiance * shadow;
 
-  // Optional: a large highlight that reaches past a band edge takes that band's brightness,
-  // like a painted toon highlight. Off, it is one clean shape that ends only at N.L = 0.
+  // Optional: a large highlight that reaches past a band edge takes that band's brightness and
+  // color, like a painted toon highlight. Off, it is one clean shape that ends only at N.L = 0.
   // The band is looked up without the shadow (shadow 1), because the highlight already took the
   // shadow once above. Looking it up with the shadow would dim a soft shadow edge twice.
   // It is worked out before the if, because softWidth compares with neighbouring pixels.
   float position = rampPosition(s, l, 1.0);
-  float band = bandBrightness(position, softWidth(position));
+  float positionWidth = softWidth(position);
+  vec3 band = bandGain(position, positionWidth);
   if (uHighlightFollowsRamp) {
     highlight *= band;
   }
   return highlight;
+}
+
+// Toon rim light: a bright edge where the surface turns away from the camera
+// x = 1 - N.V is 0 where the surface faces the camera and 1 at the outline. The rim covers the
+// part where x is above E = 1 - Width, with a soft edge about 1.4 pixels wide.
+// The soft window slides with the edge like the highlight's: centered on the edge in between, fully
+// above 1 at Width 0, so there is no rim at all, and fully below 0 at Width 1, so the whole side
+// facing the camera is covered.
+// The rim is added on top and is not multiplied with the base color, so it reads as light from
+// behind in the rim's own color. Dividing by pi makes strength 1 as bright as a white surface
+// facing the light, like the highlight.
+// With "Lit side only" it is dimmed by the shadow and faded out at N.L = 0 in the same way as
+// the highlight, so it shows only where the light reaches.
+// The edge widths are worked out first, before the if, because they compare with neighbouring
+// pixels. The shadow passed in is only multiplied, so no change of a change is taken.
+vec3 rimStylized(Surface s, Light l, float shadow) {
+  float x = 1.0 - max(dot(s.N, s.V), 0.0);
+  float w = edgeWidth(x);
+  float fade = fadeAtTerminator(dot(s.N, l.L));
+  if (!uRimOn) {
+    return vec3(0.0);
+  }
+  float E = 1.0 - uRimWidth;
+  float mask = smoothstep(E - 2.0 * w * (1.0 - E), E + 2.0 * w * E, x);
+  vec3 rim = mask * uRimStrength * uRimColor * l.radiance / PI;
+  if (uRimLitSideOnly) {
+    rim *= fade * shadow;
+  }
+  return rim;
 }
 
 // Fill light in world direction n from the sky's 9 spherical harmonics numbers
@@ -187,23 +340,42 @@ vec3 skyLightAlong(vec3 n) {
 // times that brightest fill light gives the new brightness, so the lit band is about as bright
 // as From sky in its brightest direction.
 // Rotation and Intensity act on both sky choices.
-vec3 ambientStylized(Surface s) {
+//
+// With "Ambient takes band colors" on, the ambient is also multiplied by the band color (only
+// the color, the brightness is left out) at the pixel's place in the bands. Flat and From sky use
+// the diffuse's position with the shadow, so the ambient in a cast shadow turns the dark band's
+// color like the diffuse does. From sky, banded uses its own sky position. Without this the
+// untinted fill would wash out a colored shadow. Flat and From sky use the same band steps as the
+// diffuse (bandSteps). The sky position has no shadow in it, so it needs no such care.
+vec3 ambientStylized(Surface s, Light l, float shadow, float vis) {
   vec3 fill = readEnvironmentMap(uIrradianceMap, s.N, 0.0);
   vec3 smoothFill = skyLightAlong(s.N);
   float smoothBrightness = luminance(smoothFill);
   float brightest = max(uBrightestFill * uEnvironmentIntensity, MIN_FILL);
-  // Worked out before the if, because softWidth compares with neighbouring pixels
+  // Worked out before the ifs, because softWidth compares with neighbouring pixels
   float skyPosition = smoothBrightness / brightest;
-  float band = bandBrightness(skyPosition, softWidth(skyPosition));
+  float skyWidth = softWidth(skyPosition);
+  float band = bandBrightness(skyPosition, skyWidth);
+  vec3 bandWithColor = bandGain(skyPosition, skyWidth);
+  vec2 lightSteps = bandSteps(s, l, shadow, vis);
+
+  vec3 tint = vec3(1.0);
+  if (uAmbientTakesBandColors) {
+    tint = bandColorFromSteps(lightSteps.x, lightSteps.y);
+  }
 
   if (uToonAmbient == TOON_AMBIENT_FLAT) {
-    return uAmbientColor * s.baseColor;
+    return uAmbientColor * s.baseColor * tint;
   }
   if (uToonAmbient == TOON_AMBIENT_SKY) {
-    return fill * s.baseColor;
+    return fill * s.baseColor * tint;
   }
-  // The sky's color with brightness 1, then given the band's brightness
+  // The sky's color with brightness 1, then given the band's brightness (and with "Ambient takes
+  // band colors" its color too, blended together like in the diffuse)
   vec3 skyColor = smoothFill / max(smoothBrightness, MIN_FILL);
+  if (uAmbientTakesBandColors) {
+    return skyColor * bandWithColor * brightest * s.baseColor;
+  }
   return skyColor * band * brightest * s.baseColor;
 }
 

@@ -22,7 +22,7 @@ material class hierarchy.
 | Module | Responsible for | Hands on |
 |---|---|---|
 | `main.cpp` | Creates the window, loads everything once, runs the frame loop | Calls the modules below in order |
-| `settings.h` | One plain struct with every value the UI can change: blend weights (five terms plus tone mapping), light direction, shadow settings (on/off, softness, bias, map size), exposure, tone curve and the two tone mapping ticks, ramp choice with each ramp's band edges and band brightness, the toon shadow threshold, toon highlight threshold, strength and the follows-ramp tick, environment choice, background, rotation, intensity and method, view mode, debug view, the grid, ground and axes ticks, the smooth cut-out edges tick; the per-material blend values (an Own blend tick and five weights for each material, one list per model file, kept while the program runs), the picked material and its flash strength | Read by the renderer, written by the UI |
+| `settings.h` | One plain struct with every value the UI can change: blend weights (five terms and the rim plus tone mapping), light direction, shadow settings (on/off, softness, bias, map size), exposure, tone curve and the two tone mapping ticks, ramp choice with each ramp's band edges, band brightness and band colors, the toon shadow threshold, toon highlight threshold, strength and the follows-ramp tick, the ambient-takes-band-colors tick, the rim light (on, color, width, strength, lit side only, uses normal maps), environment choice, background, rotation, intensity and method, view mode, debug view, the grid, ground and axes ticks, the smooth cut-out edges tick; the per-material blend values (an Own blend tick and six weights for each material, one list per model file, kept while the program runs), the picked material and its flash strength | Read by the renderer, written by the UI |
 | `camera` | Orbit camera: turns mouse input into a view matrix and a projection matrix | Two matrices to the renderer |
 | `shader` | Reads GLSL files, joins them, compiles, links, reports errors, sets uniforms, reloads on request | A program id |
 | `texture` | Loads images with stb_image and creates GPU textures with the right color space. Loads the `.hdr` environment image and turns it into a cubemap | Texture ids |
@@ -33,8 +33,8 @@ material class hierarchy.
 | `color` | One small helper, `srgbToLinear`, for colors picked by eye (background, grid, axes, panel colors) | Linear colors |
 | `framebuffer` | Creates the off-screen targets: the HDR target (a 4x multisample float color texture and a multisampled depth buffer) and the shadow map (a depth texture with depth compare on and its own framebuffer) | Framebuffer and texture ids |
 | `renderer` | Runs the passes for one frame: works out the light's box, draws the shadow map, then the scene (model and ground) and the tone mapping | The final image on screen |
-| `ui` | Draws the ImGui control panel: View and Blend first, then the other sections, all closed at start. The Blend section holds a Presets part (toon styles, mixes, saved presets), a Normal maps part and, for a model file, a Materials part: a list of the model's materials and the blend sliders and presets of the one picked. At start it adds a system font with Chinese and Japanese letters to the panel font when one is found | Changes to `Settings` |
-| `presets` | The built-in presets in two plain tables, toon styles (every NPR shading setting) and mixes (the blend sliders), and the functions that copy one into `Settings`; also reads, writes and applies the saved presets in `saved-presets.txt`, through one list of the 21 settings a saved preset holds | Changes to `Settings`, the saved presets file |
+| `ui` | Draws the ImGui control panel: View and Blend first, then the other sections, all closed at start. The Blend section holds a Presets part (mixes, saved presets), a Normal maps part and, for a model file, a Materials part: a list of the model's materials and the blend sliders and presets of the one picked. The NPR shading section starts with the toon style buttons. At start it adds a system font with Chinese and Japanese letters to the panel font when one is found | Changes to `Settings` |
+| `presets` | The built-in presets in two plain tables, toon styles (every NPR shading setting) and mixes (the blend sliders), and the functions that copy one into `Settings`; also reads, writes and applies the saved presets in `saved-presets.txt`, through one list of the settings a saved preset holds (`presetFields`; the milestone guide's "Presets and labels" part has the table) | Changes to `Settings`, the saved presets file |
 
 ```mermaid
 flowchart TD
@@ -86,7 +86,7 @@ The shaders live in `shaders/` as separate files:
 | `fullscreen.vert`, `tonemap.frag` | Tone mapping pass |
 | `skybox.vert`, `skybox.frag` | The sky behind the model |
 | `sampling.glsl`, `irradiance.frag`, `prefilter.frag`, `brdf_lut.frag` | Startup passes that build the environment lighting maps and the lookup table |
-| `outline.vert`, `outline.frag` | Optional outline pass |
+| `outline.vert`, `outline.frag` | Optional outline pass (planned, not written yet) |
 
 GLSL has no `#include`. The `shader` module joins `common.glsl`, `environment.glsl`, `pbr_terms.glsl`,
 `npr_terms.glsl` and `hybrid_main.glsl` in that order into one fragment shader. The split exists so that the two of
@@ -139,7 +139,7 @@ flowchart LR
     shadow[Pass 1: shadow<br/>depth from the light]
     smap[(Shadow map<br/>depth texture)]
     lighting[Pass 2: lighting<br/>hybrid shader, once per view]
-    outline[Pass 2b: outline<br/>optional]
+    outline[Pass 2b: outline<br/>optional, planned]
     hdr[(HDR target<br/>float color, 4 samples)]
     tonemap[Pass 3: tone mapping<br/>each sample: exposure, tone curve, sRGB<br/>then average, once per view]
     screen[(Window)]
@@ -162,7 +162,7 @@ flowchart LR
 ### The side-by-side view
 
 In pass 2 the window is split into three vertical strips with `glViewport` and `glScissor`. The
-model is drawn once into each strip with the same camera and light. Only the five weights differ:
+model is drawn once into each strip with the same camera and light. Only the six weights differ:
 all 0 for PBR, the slider values for the hybrid, all 1 for NPR. The shadow pass runs once and is
 shared. Drawing the scene three times is wasteful, but our scenes are one model, and it means the
 comparison needs no extra shader code.
@@ -240,7 +240,7 @@ Uniforms and bindings   Matrices: model, view, projection, light
 Per part                Material factors and textures, alpha and double-sided settings,
                         normal map scale and whether the material has a normal map,
                         texture repeat (uvScale, 1 except for the sphere's texture sets)
-                        Five blend weights: the material's own ones when it has them (Hybrid
+                        Six blend weights: the material's own ones when it has them (Hybrid
                         view only), otherwise the model-wide sliders
                         Flash tint of the material picked in the panel
         |
@@ -311,18 +311,20 @@ struct Light {
 
 | Term | Physical version, in `pbr_terms.glsl` | Stylized version, in `npr_terms.glsl` |
 |---|---|---|
-| Shadow: `float shadow*(float visibility)` | Returns the filtered shadow map result as is: a soft edge | Sharpens it into an edge about 1.4 pixels soft: `softStep(threshold, visibility, w)` with `w` from `softWidth(visibility)`, lit where the filtered visibility (the average of the 9 shadow map compare reads) is above the Shadow Threshold (default 0.5). A cast shadow then falls in the darkest band, the same band as the dark side |
-| Diffuse: `vec3 diffuse*(Surface s, Light l, float shadow)`, the stylized one also takes `vis` | Lambert: base color / pi, times N.L, times shadow, times (1 - F)(1 - metallic) with the non-metal F (F0 = 0.04), so metals have none | Base color / pi times the band brightness at `t = (N.L * 0.5 + 0.5) * shadow`, times radiance. The bands are worked out in the shader from two or three brightness values and one or two edge positions, each edge softened over about 1.4 pixels (`softStep`, Gustavson's aastep). The soft width comes from `t` worked out with the raw `vis` instead of the toon shadow, because the toon shadow already used `dFdx` and `dFdy`, and GLSL leaves a derivative of a derivative undefined. The shadow moves `t`. It is not multiplied on afterward. Metals keep their base color here |
-| Specular: `vec3 specular*(Surface s, Light l, float shadow)` | Cook-Torrance as in the Khronos glTF Sample Viewer: GGX, height-correlated Smith visibility, Schlick Fresnel, times N.L, times shadow | The GGX term divided by its own peak, cut at a threshold with a soft edge about 1.4 pixels wide, and faded out where it meets the dark side. The result is a flat highlight whose size grows with roughness and whose brightness fades as roughness grows. Metals tint it with their base color. Times shadow, once. With "Follows ramp bands" ticked it is also dimmed by the band at `N.L * 0.5 + 0.5`, looked up without the shadow so a soft shadow edge does not dim it twice |
-| Ambient: `vec3 ambient*(Surface s)` | Fill light from the environment: the irradiance map along N times the base color, times (1 - F)(1 - metallic) with the non-metal environment F, so metals have none. Times the glTF occlusion; not dimmed by the shadow | Toon ambient, one of three (a uniform switch): Flat = an ambient color times the base color; From sky = the irradiance map along N times the base color, no Fresnel, metal cut or occlusion; From sky, banded = the sky's color along N with its brightness put into the ramp bands at t = brightness / brightest fill of the sky, both from a 9-number spherical harmonics fit of the sky made when the image loads (smooth, so the band edges have no kinks) |
+| Shadow: `float shadow*(float visibility)` | Returns the filtered shadow map result as is: a soft edge | Sharpens it into an edge about 1.4 pixels soft: `softStep(threshold, visibility, w)` with `w` from `softWidth(visibility)`, kept at most `min(threshold, 1 - threshold)` so visibility 0 stays dark and 1 lit, lit where the filtered visibility (the average of the 9 shadow map compare reads) is above the Shadow Threshold (default 0.5). A cast shadow then falls in the darkest band, the same band as the dark side |
+| Diffuse: `vec3 diffuse*(Surface s, Light l, float shadow)`, the stylized one also takes `vis` | Lambert: base color / pi, times N.L, times shadow, times (1 - F)(1 - metallic) with the non-metal F (F0 = 0.04), so metals have none | Base color / pi times the band gain at `t = (N.L * 0.5 + 0.5) * shadow`, times radiance. The gain is each band's brightness times its color (white by default), blended across the edges (`bandGainFromSteps`), so an edge stays within the bands that meet there (all three where two edges overlap). A cast shadow lowers `t`, so it takes the dark band's color. The bands are worked out in the shader from two or three brightness values and one or two edge positions, each edge softened over about 1.4 pixels (`softStep`, Gustavson's aastep). The soft width comes from the change of `t` to the next pixel, worked out from first changes only: the change of N.L times the shadow, plus N.L's position times the change of the blended shadow, found by evaluating it at this pixel's raw `vis` and at the neighbour's (`shadowChange`, with the toon edge width held fixed). The toon shadow already used `dFdx` and `dFdy`, and GLSL leaves a derivative of a derivative undefined. So a band edge inside a cast-shadow edge is as soft as that edge, whether the shadow fades over many pixels or jumps between two. Each edge step is capped by the same step without any shadow (`bandSteps`), so a shadow can only move the band position toward the dark end, never toward the lit end: without the cap, a floor just below a band edge got thin bright lines along its cast shadows at a low light. With the default ramps that also means never brighter; a custom ramp whose gain falls toward the lit end (for example a white dark band and a dark grey lit band) can still be brighter in shadow, as the colors ask for. The shadow moves `t`. It is not multiplied on afterward. Metals keep their base color here |
+| Specular: `vec3 specular*(Surface s, Light l, float shadow)` | Cook-Torrance as in the Khronos glTF Sample Viewer: GGX, height-correlated Smith visibility, Schlick Fresnel, times N.L, times shadow | The GGX term divided by its own peak, cut at a threshold with a soft edge about 1.4 pixels wide, and faded out where it meets the dark side (over about 1.4 pixels, at most 0.02 of N.L). The result is a flat highlight whose size grows with roughness and whose brightness fades as roughness grows. Metals tint it with their base color. Times shadow, once. With "Follows ramp bands" ticked it also takes the band gain (brightness times color) at `N.L * 0.5 + 0.5`, looked up without the shadow so a soft shadow edge does not dim it twice |
+| Ambient: `vec3 ambient*(Surface s)`, the stylized one is `ambientStylized(s, l, shadow, vis)` | Fill light from the environment: the irradiance map along N times the base color, times (1 - F)(1 - metallic) with the non-metal environment F, so metals have none. Times the glTF occlusion; not dimmed by the shadow | Toon ambient, one of three (a uniform switch): Flat = an ambient color times the base color; From sky = the irradiance map along N times the base color, no Fresnel, metal cut or occlusion; From sky, banded = the sky's color along N with its brightness put into the ramp bands at t = brightness / brightest fill of the sky, both from a 9-number spherical harmonics fit of the sky made when the image loads (smooth, so the band edges have no kinks). With "Ambient takes band colors" on, Flat and From sky are also times the band color (not the brightness) at the diffuse's `t` with the shadow (the same band steps as the diffuse, that is why it takes `l`, `shadow` and `vis`); From sky, banded takes the band gain (brightness times color) at its sky position in place of the band brightness |
 | Reflections: `vec3 reflections*(Surface s)` | The environment seen along the reflection direction: the prefiltered map at the level for the roughness, times the environment Fresnel from the BRDF lookup table (with the multiple-bounce compensation). Times the glTF occlusion; not dimmed by the shadow | None yet (black), so sliding toward NPR fades the reflections out |
+| Rim: `vec3 rimStylized(Surface s, Light l, float shadow)` | None (black): Fresnel is already a factor inside Cook-Torrance, the reflections and the diffuse, not a term of its own | Off unless Rim on is ticked. `x = 1 - max(N.V, 0)`, a flat mask where `x` is above 1 - Width with an edge about 1.4 pixels soft (the highlight's sliding window), times Strength, rim color and radiance / pi; added, not times the base color. With "Lit side only" also times the shadow and the highlight's fade at N.L = 0 (at most 0.02 of N.L wide). Uses the plain normal, or the toon normal when "Rim uses normal maps" is ticked. The ground never gets it (the renderer turns it off for that draw) |
 
 The shadow map lookup itself is shared code in `common.glsl`: `shadowVisibility(position, N)`
 moves the point a little out along its (flipped) normal, puts it into the light's box with the
 light matrix, and averages 9 reads of the shadow map around it, each with the hardware depth
 compare and a linear filter. It produces `visibility`, a number from 0 (in shadow) to 1 (lit),
 or 1 everywhere while Shadows on is unticked. The ground gets it like the model. Only the light's
-diffuse and specular take it; ambient and reflections do not.
+diffuse and specular take it. The physical ambient and the reflections do not; the toon ambient
+(Flat and From sky) takes only the shadowed band's color, when "Ambient takes band colors" is on.
 
 ### Blending
 
@@ -330,10 +332,16 @@ diffuse and specular take it; ambient and reflections do not.
 float shadow = mix(shadowPhysical(vis),          shadowStylized(vis),          uWeightShadow);
 vec3 diffuse  = mix(diffusePhysical(s, l, shadow),  diffuseStylized(s, l, shadow, vis), uWeightDiffuse);
 vec3 specular = mix(specularPhysical(s, l, shadow), specularStylized(s, l, shadow), uWeightSpecular);
-vec3 ambient  = mix(ambientPhysical(s),             ambientStylized(s),             uWeightAmbient);
+vec3 ambient  = mix(ambientPhysical(s),             ambientStylized(s, l, shadow, vis), uWeightAmbient);
 vec3 reflections = mix(reflectionsPhysical(s),     reflectionsStylized(s),     uWeightReflections);
-fragColor = vec4(diffuse + specular + ambient + reflections + emissive, 1.0);
+vec3 rim      = mix(vec3(0.0),                      rimStylized(s, l, shadow),      uWeightRim);
+fragColor = vec4(diffuse + specular + ambient + reflections + rim + emissive, 1.0);
 ```
+
+(In the shader the stylized terms get `toon`, the copy of the surface whose normal follows Toon
+normal maps; the rim gets the plain normal unless "Rim uses normal maps" is ticked.) The rim has no physical version, so its blend goes from no rim at 0 to the full toon
+rim at 1, and with every weight at 0 (and the Tone mapping slider at 0) the Hybrid view is still
+exactly the PBR view.
 
 `emissive` (the glTF glow, factor times texture) is not a term with two versions: it is the same on
 both sides, so it is added after the blend and the glow light is the same in every view. What you
@@ -351,8 +359,8 @@ The view modes are not in the shader. The renderer picks which weights to send: 
 slider values.
 
 Blend per material works the same way. Before each part of a model file is drawn, the renderer
-sets the five weights again: zeros in the PBR view and ones in the NPR view as always, and in the
-Hybrid view the part's material's own five values when its Own blend tick is on, or the model-wide
+sets the six weights again: zeros in the PBR view and ones in the NPR view as always, and in the
+Hybrid view the part's material's own six values when its Own blend tick is on, or the model-wide
 sliders when it is off. The ground always uses the model-wide sliders. The shader does not know
 about materials at all; it only gets different weights for different parts. Tone mapping is one
 pass over the whole picture, so its blend slider stays model-wide. The values live in `Settings`
@@ -363,7 +371,7 @@ shader addition is `uFlash`, a short pink tint the renderer turns on for the par
 picked in the panel when its row is clicked or Flash selected is pressed.
 
 A `uDebugView` uniform makes the shader output one thing on its own: base color, metallic,
-roughness, the normal, shadow visibility, or a single lighting term. We use this to check our work
+roughness, the normal, shadow visibility, or a single lighting term (the rim included). We use this to check our work
 against a reference viewer one input at a time.
 
 ### Keeping the two sides comparable

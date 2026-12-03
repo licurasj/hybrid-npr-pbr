@@ -175,11 +175,11 @@ the test materials and come back to it later.
 
 | Extra | What you'll see | Hours | Needs first |
 |---|---|---|---|
-| Ramp presets | A menu of ramps, including a cool-to-warm one | 2 | Ramp shading |
-| Rim light | A bright edge where the surface turns away from the camera | 2 | Ramp shading |
+| Ramp presets | Finished, as part of Shadow color: the cool-to-warm ramp is the "Cool to warm" Toon style preset (band colors from a cool blue shadow to a warm lit side), next to Soft toon and Classic toon | 2 | Ramp shading |
+| Rim light | Finished. A bright edge where the surface turns away from the camera, with color, width, strength and a lit-side-only tick, and its own Rim blend slider; how it works is in the milestone guide | 2 | Ramp shading |
 | Normal mapping | Finished. Weave, grain, stitching and dents show in the lighting on both sides, with a switch for each side and a strength slider under Blend; how it works is in the milestone guide | 4 | glTF loading |
 | Outline | A dark outline around the model in the toon and hybrid views. Each material can have its own outline color and width, e.g. reddish brown around skin and black around cloth, as many anime models set it | 4 to 6 | Ramp shading |
-| Shadow color | The toon bands get a color instead of only a brightness, so shadows can turn warm and rosy on skin rather than just gray-dark, as most toon shaders allow | 1 to 2 | Ramp shading |
+| Shadow color | Finished. The toon bands get a color instead of only a brightness, so shadows can turn warm and rosy on skin rather than just gray-dark, as most toon shaders allow; the ambient can take the colors too; how it works is in the milestone guide | 1 to 2 | Ramp shading |
 | Smooth toon normals | A toon-only switch that smooths the normals when the model loads, so the bands and the toon highlight form calmer shapes on detailed meshes | 2 to 3 | Ramp shading |
 | Face shadow map | On faces, the toon shadow comes from a painted shadow texture instead of the normals, so it sweeps cleanly across the face as the light turns, like in anime games. Only for models that come with such a texture | 3 to 4 | Ramp shading |
 | Cloth sheen | A soft bright edge on cloth at grazing angles | 4 | Cook-Torrance |

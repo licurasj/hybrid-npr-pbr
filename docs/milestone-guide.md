@@ -534,11 +534,29 @@ sliders and soft edges. This section describes the shader bands.
    used this way in Team Fortress 2):
    - `t = (dot(N, L) * 0.5 + 0.5) * shadow`, with N.L not clamped, so the side facing away from
      the light has positions below 0.5
-   - `result = base / pi * bandBrightness(t, w) * radiance`, with `w = softWidth(t_raw)`, where
-     `t_raw` is the same position worked out with the raw shadow map value `vis` instead of the
-     toon shadow. The toon shadow already used `dFdx` and `dFdy` for its own soft edge, and GLSL
-     4.10 (section 8.10.1) leaves a derivative of a derivative undefined, so it could differ
-     between graphics cards. Where nothing is in shadow the two positions are the same.
+   - `result = base / pi * gain * radiance`, where the gain comes from the two edge steps
+     (`bandSteps` and `bandGainFromSteps` in `npr_terms.glsl`). Each step is
+     `min(softStep(edge, t, w), softStep(edge, t_plain, w_plain))`:
+     - `t_plain` is the position without any shadow, and `w_plain = softWidth(t_plain)`.
+     - `w = 0.7071 * length(change of t)`, where the change of `t = t_plain * shadow` to the next
+       pixel is worked out with the product rule: `dFdx(t_plain) * shadow + t_plain *
+       shadowChange(vis, dFdx(vis))` (and the same with `dFdy`). `shadowChange` evaluates the
+       blended shadow (physical and toon mixed by the Shadow slider) at this pixel's raw shadow
+       map value `vis` and at the neighbour's, `vis + dFdx(vis)` or `vis - dFdx(vis)` (the pixel
+       can be either one of the pair `dFdx` is taken from, so it keeps the larger of the two), with
+       the toon edge width held fixed. Taking `dFdx` of the shadow itself would be a derivative of a
+       derivative (the toon shadow already used `dFdx`), which GLSL 4.10 (section 8.10.1) leaves
+       undefined. This way a band edge inside a cast shadow's edge is about as soft as that edge,
+       both when the shadow's edge is many pixels wide on screen (a close camera, Map size 1024,
+       Softness 2) and when it jumps from dark to lit between two pixels.
+     - Taking the smaller step means a shadow can only move the band position toward the dark
+       end, never toward the lit end. With the default ramps that also means never brighter. A
+       ramp whose gain falls toward the lit end (say a white dark band and a dark grey lit band)
+       can still come out brighter in shadow, which is what those colors ask for.
+     - Where nothing is in shadow both steps are the same.
+     - The gain blends each band's brightness times its color with `mix` across the steps, so an
+       edge stays within the bands that meet there (all three where two edges overlap); with white
+       bands it is the plain brightness.
 
    The base color is used as it is, also for metals. The shadow only changes `t`, which is what
    Shadow in the ramp needs later.
@@ -556,11 +574,15 @@ sliders and soft edges. This section describes the shader bands.
      there because `smoothstep` is undefined when both edges are equal, which happens at
      roughness 1, where `ratio` is 1 everywhere.
    - `tint = mix(vec3(1), base, metallic)`
-   - `fade = smoothstep(0, 2 * wNL, N.L)`, with `wNL` worked out from N.L the same way as `w`.
-     It is 0 where N.L <= 0 (light behind the surface) and fades in over about 1.4 pixels, so the
-     highlight does not end in a jagged arc where it meets the dark side.
+   - `fade = smoothstep(0, min(2 * wNL, 0.02), N.L)`, with `wNL` worked out from N.L the same way
+     as `w` (`fadeAtTerminator`). It is 0 where N.L <= 0 (light behind the surface) and fades in
+     over about 1.4 pixels, so the highlight does not end in a jagged arc where it meets the dark
+     side. The 0.02 cap matters with normal maps: there N.L can jump between pixels, and without
+     the cap the fade dimmed the highlight far into the lit side (on the Stone sphere about three
+     quarters of that dimming goes away with it).
    - `result = mask * fade * uHighlightStrength * (1 - roughness) / pi * tint * radiance * shadow`
-   - If "Follows ramp bands" is ticked, `result *= bandBrightness(N.L * 0.5 + 0.5)`, the band
+   - If "Follows ramp bands" is ticked, `result *= bandGain(N.L * 0.5 + 0.5)` (the band
+     brightness, and since Shadow color its brightness times its color), the band
      the diffuse has at this pixel when nothing shadows it. The shadow is left out of this lookup
      because `result` already took it once (see "Shadow in the ramp").
    - `dFdx` and `dFdy` are undefined inside an `if` that only some pixels take, so they come first.
@@ -952,7 +974,11 @@ needs work).
    filtered visibility, the average of the 9 shadow map compare reads (each read can itself be a
    blend of neighbouring texels), is above the threshold (default 0.5). The first version used
    `step(0.5, vis)`, a one-pixel hard edge; Toon look softened it over about 1.4 pixels with the
-   same `softStep` as the band edges and added the Threshold slider (0.05 to 0.95).
+   same `softStep` as the band edges and added the Threshold slider (0.05 to 0.95). The soft
+   half width is kept at most `min(threshold, 1 - threshold)` (`shadowWidth`): where the
+   visibility jumps from 0 to 1 between two pixels the width gets about 0.7, and the window would
+   reach past 0 or 1, so a fully shadowed pixel got some light (up to about 0.45 at Threshold
+   0.05). With the cap, visibility 0 stays fully dark and 1 fully lit.
 2. The band function from ramp shading gets `t` already multiplied by the shadow,
    `t = (N.L * 0.5 + 0.5) * shadow`, so a shadowed pixel lands in the darkest band. Nothing
    is multiplied on afterward. This is the same idea the common toon shaders use (Unity Toon
@@ -987,7 +1013,8 @@ needs work).
      edge slider onto the ground's t brings it back.
 
 **What the shadow slider means.** This is decided: the Shadow slider blends the edge from soft
-(PBR) to hard (toon), and the shadow inside the ramp lookup is part of the toon diffuse, so it
+(PBR) to hard (toon). Inside a shadow both ends are dark and outside both are lit, so only the
+edge pixels change; the Shadow visibility debug view shows it best. And the shadow inside the ramp lookup is part of the toon diffuse, so it
 follows the Diffuse slider. If it looks wrong once it is built, we can talk about it again.
 
 ---
@@ -1206,17 +1233,24 @@ band starts.
    edge is `softStep(edge, t, w) = smoothstep(edge - w, edge + w, t)` with
    `w = 0.7071 * length(vec2(dFdx(x), dFdy(x)))` (Gustavson's aastep), so it goes from one band
    to the next over about 1.4 pixels in every direction, like the highlight edge. For the
-   diffuse, `x` is `t` worked out with the raw shadow map value instead of the toon shadow (see
-   item 3 there: GLSL leaves a derivative of a derivative undefined); for the highlight and the
-   banded ambient it is their own position. The toon shadow is `softStep(threshold, visibility, w)`
+   diffuse, the change of `t` is worked out from first changes only (product and chain rule, see
+   item 3 there), and each step is capped by the same step without any shadow; for the
+   highlight and the banded ambient it is their own position. The toon shadow is `softStep(threshold, visibility, w)`
    with `w` from the visibility, the same soft edge. On flat ground under the sun `t` is
    the same everywhere, so `w` is tiny there and the ground is either fully in a band or not.
    The first version took the diffuse's `w` from `t` itself, toon shadow included. Where the cast
    shadow crosses the dark side just past the terminator, `t` jumps from about 0.45 to 0 between
    two pixels, so `w` got large there and a few pixels on that line picked up a little of the
    next band: a faint dotted line in a close-up. Taking `w` from the raw shadow map value
-   removed those dots as well (in our captures they dropped to the same few lone pixels the PBR
-   view has), and the shadow edges kept their soft look.
+   removed those dots (in our captures they dropped to the same few lone pixels the PBR view
+   has), and the shadow edges kept their soft look. That raw value still jumps across the edge
+   of the cast shadow, though, so `w` is large there. With a low light (below about 6 degrees,
+   where the floor sits just below the band edge, in the dark band) that large `w` reached over
+   the edge and the pixels along the shadow came out half lit: thin bright lines on the floor.
+   Taking `w` from `t` without any shadow removed the lines, but then the edge of a cast shadow
+   on a lit surface became a hard, stair-stepped pixel edge. So `w` stays as it was, and each
+   step is capped by the same step without the shadow: a shadow can only lower the band
+   position, never raise it. The lines are gone and the lit shadow edges keep their soft pixel.
 3. Band sliders, under "NPR shading", for the ramp picked in the Ramp menu (each ramp keeps its own
    values; defaults in `settings.h`):
 
@@ -1312,25 +1346,32 @@ showing each view's own shadow.
 
 **How.**
 
-1. Presets come in two rows, in a new "Presets" section right under View:
-   - **Toon style** sets every setting of the NPR shading section (Ramp, both ramps' edges and
-     brightness, Shadow threshold, the highlight's Threshold, Strength and Follows ramp bands,
-     Ambient source and Ambient color) and nothing else.
+1. Presets come in two rows, first in a "Presets" section right under View; since Blend per
+   material they are a collapsible Presets part at the top of the Blend section, and since Shadow
+   color the Toon style row sits at the top of the NPR shading section instead (see Shadow color):
+   - **Toon style** sets every setting of the NPR shading section (Ramp, both ramps' edges,
+     brightness and band colors, Shadow threshold, the highlight's Threshold, Strength and Follows
+     ramp bands, Ambient source, Ambient color and Ambient takes band colors, and the rim light)
+     and nothing else.
 
-     | Toon style | Ramp | Ambient | Follows ramp bands | Everything else |
-     |---|---|---|---|---|
-     | Soft toon | Two bands | From sky | off | defaults |
-     | Classic toon | Three bands | From sky, banded | on | defaults |
+     | Toon style | Ramp | Ambient | Highlight follows ramp bands | Rim light | Everything else |
+     |---|---|---|---|---|---|
+     | Soft toon | Two bands | From sky | off | defaults (off) | defaults |
+     | Classic toon | Three bands | From sky, banded | on | defaults (off) | defaults |
+     | Cool to warm | Three bands, dark 0.35, middle 0.7, cool blue to warm colors | From sky | off | defaults (off) | defaults |
 
-   - **Mix** sets the five blend sliders and the Tone mapping blend slider and nothing else
+     All three leave the band colors they do not list white and the rim light at its defaults
+     (off); Cool to warm is described under Shadow color.
+
+   - **Mix** sets the six blend sliders and the Tone mapping blend slider and nothing else
      (0 is PBR, 1 is NPR):
 
-     | Mix | Shadow | Diffuse | Specular | Ambient | Reflections | Tone mapping |
-     |---|---|---|---|---|---|---|
-     | Toon shading, real shine | 1 | 1 | 0 | 1 | 0 | 1 |
-     | Real shading, toon highlight | 0 | 0 | 1 | 0 | 0 | 0 |
-     | Half and half | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 |
-     | Toon light, real sky | 1 | 1 | 1 | 0 | 0 | 1 |
+     | Mix | Shadow | Diffuse | Specular | Ambient | Reflections | Rim | Tone mapping |
+     |---|---|---|---|---|---|---|---|
+     | Toon shading, real shine | 1 | 1 | 0 | 1 | 0 | 1 | 1 |
+     | Real shading, toon highlight | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
+     | Half and half | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 |
+     | Toon light, real sky | 1 | 1 | 1 | 0 | 0 | 1 | 1 |
 
    Light, exposure, tone curve, shadows, environment, material, model and view are never touched,
    so any style goes with any mix, and pressing a preset a second time changes nothing.
@@ -1362,7 +1403,7 @@ showing each view's own shadow.
    Occlusion stays the value in the texture before its strength (the toon side does not use
    occlusion), and Reflections only stays black in the NPR view, which has no reflections.
 6. Saved presets: under the two rows, a name box and a **Save current** button save the NPR
-   shading settings and the six blend sliders together under one name (the same name replaces
+   shading settings, the six blend sliders and the Tone mapping slider together under one name (the same name replaces
    the old one). Each saved preset becomes a button under "Saved" that sets both rows at once;
    right-click gives Delete. The list lives in `saved-presets.txt` next to the `shaders` folder
    (in the project folder when the source folder is there), read at start and written in full on
@@ -1378,10 +1419,11 @@ showing each view's own shadow.
    ...
    ```
 
-   The names are the field names in `settings.h`, except the five weights: `settings.h` keeps them
+   The names are the field names in `settings.h`, except the six weights: `settings.h` keeps them
    in one `weights` array, so the file names them `shadowWeight`, `diffuseWeight`, `specularWeight`,
-   `ambientWeight` and `reflectionsWeight`. The tick box is written `true` or `false`.
-   In `presets.cpp`, `presetFields` lists the 21 settings once with their names and slider ranges,
+   `ambientWeight`, `reflectionsWeight` and `rimWeight`. Tick boxes are written `true` or `false`,
+   colors as three numbers. In `presetFields` (`presets.cpp`) the settings are listed once (34 since
+   the band colors and the rim light; older files without those load with the defaults) with their names and slider ranges,
    and saving, loading and applying all walk that one list, so adding a setting means adding one
    line there. A missing file just means no saved presets. A loaded number is pulled into its
    slider's range; a line that can not be read (a wrong value, text after the value, an unknown
@@ -1392,8 +1434,8 @@ showing each view's own shadow.
 
 **Choices and why** (for the slides):
 
-- **Two rows instead of whole looks.** A style and a mix are picked on their own, so two styles
-  and four mixes give eight combinations from six buttons, and the demo can show "same toon
+- **Two rows instead of whole looks.** A style and a mix are picked on their own, so three styles
+  and four mixes give twelve combinations from seven buttons, and the demo can show "same toon
   style, different mix". There are no PBR or NPR buttons because the outer views already show
   those.
 - **Each preset sets everything in its row.** Then a preset always sets its row the same way, no
@@ -1441,7 +1483,8 @@ fresh clone without touching code.
 
 ## Blend per material (Both)
 
-**What gets done.** Each material of a loaded model can have its own five blend sliders, so one
+**What gets done.** Each material of a loaded model can have its own six blend sliders (five before
+the Rim light added a Rim weight; everything below works the same for it), so one
 model can show, say, realistic cloth next to toon skin and hair. This is the per-term blend of the
 whole project, applied per material. A Materials part in the Blend section lists the materials
 and edits one at a time.
@@ -1457,14 +1500,14 @@ only).
    order Assimp imports them (`Model::materialNames`). Two parts with the same material share one entry. It also notes
    which materials a part uses (`Model::materialUsed`): Assimp adds an unnamed default material to
    some files (FlightHelmet has one), and the panel leaves unused materials out of the list.
-2. `Settings` gets a `MaterialBlend` per material: an `own` tick, five weights and a `kept`
+2. `Settings` gets a `MaterialBlend` per material: an `own` tick, six weights and a `kept`
    flag that says the weights hold values from an earlier tick. They sit in a
    `std::map` from the model file's path to that model's list, and `shownModelFile` says which
    list belongs to the model on screen (empty for the sphere and the sphere grid). `main.cpp` sets
    it when a model loads, from the file's full path (`std::filesystem::weakly_canonical`), so the
    same file opened by two spellings of its path shares one list. The panel makes the list the first time it shows a model, so a model
    shown again finds its old list, and a model never reads another model's list.
-3. Drawing: `drawModel` sets the five weight uniforms before every part instead of once per strip.
+3. Drawing: `drawModel` sets the six weight uniforms before every part instead of once per strip.
    PBR gets zeros and NPR ones as before. Hybrid gets the material's own weights when `own` is on,
    otherwise the model-wide sliders. The ground is drawn with no list, so it always follows the
    model-wide sliders. Tone mapping is a pass over the whole picture after the scene, so it cannot
@@ -1474,20 +1517,20 @@ only).
    tall (each row a tick for `own`, then the material's number and name; hovering shows the whole
    name), and the editor for the picked material: Own blend and Flash selected on one row, and
    only while Own blend is ticked a Reset button on that row, its own Presets part (the four mixes
-   and the saved presets, weights only) and the five sliders. Hiding them while unticked keeps the
+   and the saved presets, weights only) and the six sliders. Hiding them while unticked keeps the
    editor short. The first tick copies the model-wide sliders, so nothing jumps. Unticking keeps
    the material's values and ticking again brings them back, so a quick untick compares the
    material with the model-wide look without losing its values. The reset arrows of the sliders
    go back to the model-wide value.
-5. Resets: the editor's Reset puts the picked material's five values back to the model-wide
+5. Resets: the editor's Reset puts the picked material's six values back to the model-wide
    sliders and forgets the kept ones (Own blend stays ticked, like the slider arrows). The list's
    Reset all unticks every material of the shown model, the Blend header arrow does that together
    with the model-wide sliders, and the panel's Reset all clears every model. All three also
    forget the kept values, so the next tick starts from the model-wide sliders again.
 6. Presets stay model-wide: the Mix row and the saved presets in the Blend section's Presets
    only set the model-wide sliders, so materials with their own values keep them. In the material
-   editor's Presets, a saved preset sets only the material's five weights, and Save current saves
-   a normal preset whose five weights are the material's and the rest the current model-wide
+   editor's Presets, a saved preset sets only the material's six weights, and Save current saves
+   a normal preset whose six weights are the material's and the rest the current model-wide
    settings. So there is one list for both levels and the saved presets file did not change; old
    files still load.
 7. Names: ImGui's own font only has Latin letters. At start, `setupUi` adds that font itself
@@ -1518,10 +1561,10 @@ only).
 - **Override, not multiply.** A material's own values replace the model-wide ones. Multiplying
   would be harder to explain and could never reach full NPR while the model-wide slider is under
   1. Game engines' material instances also override their parent's values (from memory).
-- **Weights only.** Only the five blend weights are per material. The toon settings (bands,
+- **Weights only.** Only the six blend weights are per material. The toon settings (bands,
   highlight) stay model-wide, which keeps the panel to one small editor.
 - **Uniforms per part, no shader change for the blend.** The renderer already set each material's
-  factors and textures before each part, so five more uniforms there cost almost nothing, and the
+  factors and textures before each part, so six more uniforms there cost almost nothing, and the
   shader stays the same for every part. The only shader addition is the flash tint.
 - **One list and one editor.** Characters can have twenty or more materials. One line per
   material and one set of sliders keeps the panel short, and the filter finds a material by name.
@@ -1532,7 +1575,7 @@ only).
   with all sections closed the user opens only what the moment needs, and they stay that way.
 - **One saved list for both levels.** Materials get saved presets without a second file or a new
   file format: a preset saved from a material is an ordinary preset, and a material only takes its
-  five weights.
+  six weights.
 - **A system font for Chinese and Japanese names.** Models made with Chinese or Japanese tools
   often name their materials in those letters. Borrowing the font that comes with the system adds
   nothing to the repository and needs no font license or credit; shipping a font with these
@@ -1603,6 +1646,10 @@ sign), `src/material.h`, `src/mesh.h` (comments), `src/settings.h`, `src/ui.cpp`
    normal maps puts it into `toon` (ramp bands, toon highlight, banded sky ambient). The shadow
    lookup always moves out along the plain normal: the offset only has to leave the real surface,
    and the bumps would push it a different way at every pixel and add speckles, not detail.
+   With Toon normal maps on, the soft width of the band edges is measured on the mapped normal,
+   which was itself built from screen-space slopes; GLSL leaves the slope of a slope undefined, so
+   on very bumpy maps those edges can look a little noisier. Turning the switch off gives clean
+   edges again.
 5. **Panel.** A collapsible Normal maps part in the Blend section, right under the model-wide
    sliders (the switches decide per side, PBR or NPR, so they sit with the other per-side
    controls): Realistic normal maps, Toon normal maps (both on) and Normal strength (0 to 2,
@@ -1630,6 +1677,190 @@ mirrored node. See the reference check for the SciFiHelmet next to the Khronos v
 - **Strength slider.** Not part of glTF; it multiplies the file's scale so the detail can be
   exaggerated or flattened for the demo. At 1 the picture is the glTF one.
 - **Plain normal for the shadow offset.** Our own pick, see step 4.
+
+---
+
+## Shadow color (NPR)
+
+**What gets done.** The toon bands get a color and not only a brightness, so the dark band and the
+cast shadow can turn warm (rosy skin) or cool (a blue evening shadow) instead of just gray-dark.
+The colors alone change nothing: with white bands, the default, every pixel has the same color as
+without them. (The band-edge widths along cast shadows were changed at the same time, see "Band
+edges" in Toon look, so a few edge pixels differ from the older build.)
+
+**Files.** `shaders/npr_terms.glsl`, `shaders/hybrid_main.glsl`, `src/settings.h`, `src/ui.cpp`,
+`src/renderer.cpp`, `src/presets.h`, `src/presets.cpp`.
+
+**How.**
+
+1. **One color per band.** Two bands have Dark and Lit, three bands Dark, Middle and Lit. Each
+   ramp keeps its own colors, like its brightness values. They are picked by eye, so `settings.h`
+   keeps them as sRGB and `renderer.cpp` turns them into linear values (`srgbToLinear`) before
+   sending `uDarkBandColor`, `uMiddleBandColor` and `uLitBandColor`. With two bands the middle
+   color is sent as white and not used.
+2. **The diffuse.** The band brightness was already worked out from two soft steps, one across
+   each band edge. The color uses the same two steps, so a color edge sits exactly on the
+   brightness edge:
+
+   ```glsl
+   vec2 steps = bandSteps(s, l, shadow, vis);           // first and second edge, capped (see above)
+   vec3 gain = bandGainFromSteps(steps.x, steps.y);     // brightness x color: dark -> middle -> lit
+   return base / PI * gain * radiance;
+   ```
+
+   Each band gets one gain, its brightness times its color, and the gains are blended across the
+   edges with `mix`. The first version blended brightness and color separately and multiplied
+   them afterward; then an edge could be brighter than both of its bands when one band is darker
+   but whiter and the other brighter but greyer (a dark white band of 0.25 and a bright grey band
+   of 0.30: blending them separately gives 0.41 halfway, more than both). A blend of the gains
+   stays within the gains of the bands that meet there (all three where two edges overlap). With
+   white bands each gain is the plain brightness, so the colors change nothing. The highlight with
+   "Follows ramp bands" and From sky, banded use the same gains.
+3. **The cast shadow.** Nothing new is needed: the shadow already moves the band position `t`
+   down (see Shadow in the ramp), so a cast shadow lands in the dark band and takes its color. The
+   dark side and the cast shadow join without a seam.
+4. **The ambient.** With the tick "Ambient takes band colors" (default on) the toon ambient is
+   multiplied by the band color too. Flat and From sky take only the color (they have no band
+   brightness; `bandColorFromSteps`, which steps with `a + (b - a) * f` so that white stays
+   exactly 1); From sky, banded takes the band gain in place of its band brightness. Flat and From sky use
+   the diffuse's position `t` with the shadow, so the fill inside a cast shadow turns the dark
+   band's color as well. From sky, banded uses its own sky position, the same one that picks its
+   band brightness. Without the tick the untinted fill washes a colored shadow back toward gray.
+   The highlight takes the colors only when "Follows ramp bands" is ticked: then it is multiplied
+   by the band color as well as the band brightness, both at the same position without the
+   shadow, so a warm lit band gives a warm highlight. Off, the highlight stays white (or the
+   metal's color) as before.
+5. **Panel.** A "Band colors" heading under "Band brightness" in NPR shading, one color box with
+   a reset arrow per band of the picked ramp, and the tick under Ambient color. Reset arrows, the
+   section arrow, Reset all, the toon styles and the saved presets all cover them; an older saved
+   file without them loads with white and the tick on.
+6. **Cool to warm.** A third toon style: three bands from a cool blue dark band (sRGB 120, 140,
+   214) through a pale middle band to a warm lit band (255, 237, 204), with brighter dark and
+   middle bands (0.35 and 0.7) so the colors show, From sky ambient and the tick on. The values
+   are our own pick from three test versions; the strongest one turned the lit ground clearly
+   beige.
+7. **Toon style row moved.** The Toon style buttons moved from the Blend section's Presets part to
+   the top of the NPR shading section. NPR shading is the last section, so after pressing a style
+   the settings it changed were far down the panel; now the buttons sit right above them. The Mix
+   row and the saved presets stay in the Presets part: a mix sets the blend sliders right below
+   it, and a saved preset holds the blend sliders, the NPR shading and Tone mapping together.
+   What each button sets did not change, and each row keeps its own ID, so a style and a mix
+   with the same name never clash.
+
+**Choices and why** (for the slides):
+
+- **A color per band, multiplied with the base color.** lilToon does the same: one color for each
+  shadow band, multiplied with the base color (or with a shade texture that takes its place).
+  Unity Toon Shader and MToon instead replace the base color with a shade color (Unity Toon
+  Shader's "Base as 1st shade" reuses the base texture, without the base color factor), and
+  Roystan's tutorial shader has no shade color at all, only an ambient color. Multiplying keeps the texture's detail in the
+  shadow, keeps the brightness sliders and old presets working, and white changes nothing.
+- **Every band, the lit one too.** A Lit color lets one ramp go from cool to warm, which made the
+  "cool-to-warm ramp" extra a toon style instead of new code.
+- **Cast shadow through the band position.** lilToon and Unity Toon Shader also put the cast
+  shadow into the band position before the step, so it gets the shade color the same way.
+- **Ambient takes the colors.** Our own construction. lilToon lifts the shadow toward the plain
+  base color, MToon adds the fill untinted. Without it the fill light washes out the shadow tint,
+  which is one reason skin in the shadow looked pale.
+
+---
+
+## Rim light (NPR)
+
+**What gets done.** A bright edge along the outline, where the surface turns away from the camera,
+like a light from behind. It has an on/off tick, a color, a width and a strength, follows the
+camera, and has its own blend slider so the Hybrid view can show it on its own. Off (the default)
+it adds nothing to the picture.
+
+**Files.** `shaders/npr_terms.glsl`, `shaders/hybrid_main.glsl`, `shaders/common.glsl`,
+`src/settings.h`, `src/ui.cpp`, `src/renderer.cpp`, `src/presets.h`, `src/presets.cpp`.
+
+**How.**
+
+1. **The rim term** (`rimStylized` in `npr_terms.glsl`):
+
+   ```glsl
+   float x = 1.0 - max(dot(N, V), 0.0);        // 0 facing the camera, 1 at the outline
+   float w = edgeWidth(x);                      // about 0.7 pixels, from dFdx and dFdy
+   float E = 1.0 - uRimWidth;                   // where the rim starts
+   float mask = smoothstep(E - 2.0 * w * (1.0 - E), E + 2.0 * w * E, x);
+   vec3 rim = mask * uRimStrength * uRimColor * radiance / PI;
+   if (uRimLitSideOnly) rim *= fade * shadow;
+   ```
+
+   - The edge is soft over about 1.4 pixels (Gustavson's aastep), like the band and highlight
+     edges, so the rim is one flat shape with a clean edge. The soft window slides with the edge
+     exactly as the highlight's does with its Threshold: at Width 0 it lies fully above the
+     outline (x = 1), so there is no rim at all, and at Width 1 fully below 0, so the whole side
+     facing the camera is covered. A plain step centered on the edge would leave a faint line at
+     the outline at Width 0.
+   - The rim is added on top and is not multiplied with the base color: it reads as light from
+     behind in the rim's own color. Dividing by pi makes Strength 1 as bright as a white surface
+     facing the light, like the highlight.
+   - "Lit side only" (default on) multiplies by the blended shadow and by the highlight's fade at
+     N.L = 0 (`fadeAtTerminator`, with the same 0.02 cap), so the rim stays out of shadows and off
+     the side facing away from the light.
+   - The two edge widths use `dFdx` and `dFdy`, so they are worked out before the `if`, for every
+     pixel. The shadow coming in is only multiplied, so no derivative of a derivative is taken.
+2. **Which normal.** By default the rim uses the plain surface normal (the smooth mesh, without
+   the normal map), so it stays a clean ring. With the tick "Rim uses normal maps" it uses the toon
+   surface instead and follows the Toon normal maps switch: bumps in the map then catch the rim too.
+   On a bumpy surface such as the Stone sphere that breaks the ring into white specks along the
+   brick edges, which is why it is off by default. In `hybrid_main.glsl` the rim gets its own copy
+   of the toon surface whose normal is put back to the plain one while the tick is off.
+   With the tick on, the rim's edge width is measured on the mapped normal, which already comes
+   from screen-space slopes; GLSL leaves the slope of a slope undefined, so on very bumpy maps the
+   rim edge can look a little noisier. With the tick off the edge stays clean.
+3. **Its own blend weight.** The rim has no physical version: Fresnel is already a factor inside
+   Cook-Torrance, the reflections and the diffuse's `(1 - F)`, not a term of its own. So it gets a
+   sixth weight, "Rim", whose physical side is black, like the toon reflections:
+
+   ```glsl
+   vec3 rim = mix(vec3(0.0), rimStylized(toon, l, shadow), uWeightRim);
+   fragColor = vec4(diffuse + specular + ambient + reflections + rim + emissive, 1.0);
+   ```
+
+   The PBR view sends 0, so it never changes, and Hybrid with every blend slider at 0 (Tone
+   mapping included) stays exactly PBR.
+   `WEIGHT_COUNT` went from 5 to 6, so the model-wide sliders, Blend per material (own values,
+   reset arrows, Reset, kept values) and the saved presets (`rimWeight`) all got it through their
+   existing loops. The default is 0.5 like the others.
+4. **Panel.** A "Rim light" heading after Highlight in NPR shading: Rim on (off), Color (white),
+   Width (0 to 1, default 0.3), Strength (0 to 2, default 1), Lit side only (on) and Rim uses
+   normal maps (off), with reset
+   arrows, covered by the section arrow and Reset all. The Rim blend slider sits after
+   Reflections. While Rim on is off, the Rim blend slider (also in the material editor) and the
+   rim's other controls are greyed out; their values are kept. The ground never gets the rim (the renderer turns it off for that draw): seen at a
+   low angle, its whole far part would count as outline and turn white. All three toon styles set the rim back to its defaults, so a style never turns
+   it on by surprise. Saved presets keep all six rim settings and the Rim weight; an older file
+   without them loads with the defaults.
+5. **Debug view.** A new "Rim only" view at the end of the menu shows the blended rim on its
+   own (black in PBR). Specular only stays the highlight alone, so it still compares one to one
+   with the PBR highlight.
+
+**Choices and why** (for the slides):
+
+- **`1 - N.V` with a hard edge.** All four start from how far the surface turns away from the
+  camera. Unity Toon Shader raises it to a power and ramps it linearly; lilToon also uses a power,
+  with its own border and blur controls for the edge; Roystan's shader multiplies by N.L first and
+  then cuts with a smoothstep of plus or minus 0.01; MToon keeps a soft falloff with no edge. With a hard edge a power control only moves the edge, which Width already does, so there
+  is no power slider. The aastep edge matches every other toon edge in the viewer.
+- **Width 0.3.** Our own pick from test pictures: a clear edge on the sphere and the helmet
+  without covering the face of the model.
+- **Added, not times the base color, with the light's color.** lilToon, Unity Toon Shader and MToon
+  do the same by default; Roystan multiplies with the base color.
+- **Lit side only, default on.** Roystan always masks with N.L; lilToon and Unity Toon Shader
+  have a light mask that is off by default, MToon none. On keeps the rim from glowing inside a
+  cast shadow, and the tick lets the demo show both.
+- **Its own blend slider.** Bundling the rim with Specular or Diffuse would make Hybrid at 0 (with
+  Tone mapping at 0 too) no longer exactly PBR and would hide the rim's own effect. With its own slider the rim can be
+  compared on its own. The Mix presets give it 1 where the diffuse is toon (Toon shading, real
+  shine; Toon light, real sky), 0 in Real shading, toon highlight and 0.5 in Half and half.
+- **Plain normal by default, normal map on a tick.** Unity Toon Shader leaves the normal map out
+  of the rim by default, lilToon uses it. We first followed the toon switch, but on bumpy surfaces
+  the rim broke into specks, so the plain normal is the default and the bumpy rim is one tick away.
+- **No rim on the ground.** Our own pick: a flat floor seen at a low angle counts as outline over
+  its whole far half, which turned white.
 
 ---
 
@@ -1669,3 +1900,8 @@ mirrored node. See the reference check for the SciFiHelmet next to the Khronos v
 - Ravi Ramamoorthi and Pat Hanrahan, "An Efficient Representation for Irradiance Environment
   Maps" (SIGGRAPH 2001), equations 3, 7, 9 and 10, for the 9-number fit of the sky used by the
   banded toon ambient.
+- lilToon (lilxyzw, `lil_common_frag.hlsl` and `lts.shader`), Unity Toon Shader (Unity
+  Technologies, `UniversalToonBodyDoubleShadeWithFeather.hlsl` and `UnityToon.shader`), the MToon
+  1.0 specification (VRM Consortium) and Roystan's toon shader tutorial (`Toon.shader`), compared
+  for Shadow color and Rim light: how each colors the shadow bands, treats the cast shadow and the
+  ambient, and shapes, masks and colors its rim.

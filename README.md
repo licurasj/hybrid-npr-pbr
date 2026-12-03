@@ -3,7 +3,7 @@
 A real-time 3D viewer with one shader that mixes physically based rendering (PBR) and
 non-photorealistic rendering (NPR, also called stylized or toon shading) inside a single material.
 
-Each lighting term (diffuse, specular, shadow, ambient, reflections) can be fully physical, fully stylized, or a
+Each lighting term (diffuse, specular, shadow, ambient, reflections, and the toon rim light) can be fully physical, fully stylized, or a
 weighted blend of the two, set with sliders while the program runs. The viewer shows the pure PBR,
 pure NPR and hybrid versions of the same model side by side under a light you can move.
 
@@ -117,7 +117,7 @@ with OpenGL 4.1" means the driver does not offer OpenGL 4.1; updating it usually
 The control panel on the right shows the frame rate and OpenGL version, then from the top: the
 view mode and debug view, the Blend section with its Presets (the preset buttons and your saved
 presets, see Presets below), the blend sliders (Shadow, Diffuse, Specular, Ambient, Reflections,
-Tone mapping) and, for a model file, its Materials (see Blend per material below), the model, a Reset camera button,
+Rim, Tone mapping) and, for a model file, its Materials (see Blend per material below), the model, a Reset camera button,
 the light direction and intensity, the shadows (see Shadows below), the environment (see Environment lighting
 below), exposure and the tone curve with two
 ticks (see Tone mapping below), the base color, metallic and roughness, and the NPR shading settings
@@ -126,6 +126,9 @@ side: Method only changes PBR, and Metallic also tints the NPR highlight. A blen
 the physical version of that term and at 1 the stylized version; values in between mix the two. The
 small PBR and NPR labels above the sliders mark these two ends, and hovering a slider says the same.
 Each slider has a small number box next to it where you can type a value and press Enter.
+A control that would change nothing right now is greyed out but keeps its value: for example the
+shadow settings while Shadows on is off, the rim settings while Rim on is off, and Normal strength
+while both normal map ticks are off.
 A control that differs from its default shows a small round arrow after its label; clicking it
 puts the default back, and so does double-clicking a slider bar. While anything in a section has
 changed, an arrow at the right end of its header resets that whole section, and a Reset all
@@ -135,8 +138,11 @@ The last blend slider, Tone mapping, works the same way for the screen step desc
 The PBR diffuse and specular are real Cook-Torrance shading, and the NPR diffuse and specular are
 the ramp shading and toon highlight described below. The PBR ambient and reflections come from
 the environment, and so does the NPR ambient by default (see NPR shading below); the NPR side has no reflections yet,
-so moving the Reflections slider toward NPR fades them out.
-The Shadow slider mixes the soft PBR shadow edge with the hard NPR one.
+so moving the Reflections slider toward NPR fades them out. The rim light (see NPR shading below)
+is the other way round: the PBR side has none, so the Rim slider fades it in toward NPR. The Rim slider is greyed out while the rim is off, and so are the rim settings in NPR shading.
+The Shadow slider mixes the soft PBR shadow edge with the hard NPR one. Only the edge changes: the
+inside of a shadow stays dark and the outside stays lit, so the difference is a pixel or two wide
+and easiest to see in the Shadow visibility debug view.
 The window opens maximized.
 
 Every section of the panel, and every part inside one (such as Presets, Normal maps and
@@ -145,20 +151,22 @@ open or closed the way you left it while the viewer runs, also when you switch m
 
 ### Presets
 
-The Presets part at the top of the Blend section has two rows of buttons. A **Toon style** sets every NPR shading setting
-and nothing else: "Soft toon" is the default look (two bands, fill light from the sky) and
+There are two rows of preset buttons. The **Toon style** row at the top of the NPR shading section sets every NPR shading setting
+and nothing else: "Soft toon" is the default look (two bands, fill light from the sky),
 "Classic toon" uses three bands, the sky's fill light in bands and a highlight dimmed by the band
-it falls in. A **Mix** sets the blend sliders and nothing else: "Toon shading, real shine",
+it falls in, and "Cool to warm" uses three bands colored from a cool blue shadow to a warm lit
+side. All three put the rim light settings back to their defaults (rim off). The **Mix** row in the Presets part at the top of the Blend section sets the blend sliders and nothing else: "Toon shading, real shine",
 "Real shading, toon highlight", "Half and half" (the default) and "Toon light, real sky" (toon light from the sun, physical
-fill and reflections from the sky). Any
+fill and reflections from the sky). The Rim slider goes with the toon diffuse: 1 in the two toon
+mixes, 0 in "Real shading, toon highlight" and 0.5 in "Half and half". Any
 style goes with any mix, and the light, environment, material and everything else stay as they
 are. Hover a button to see what it does; the reset arrows then show what it changed. The buttons
 wrap onto more lines when the panel is narrow.
 
-Under the two rows you can keep your own looks. Type a name (up to 32 characters) in the box and
+Under the Mix row you can keep your own looks. Type a name (up to 32 bytes: 32 English letters, fewer in scripts such as Chinese, where a letter takes 3) in the box and
 click **Save current** (or press Enter): this saves the NPR shading settings and the blend sliders
 together under that name, and saving with a name that already exists replaces it. Saved presets
-show as buttons under "Saved"; clicking one sets both rows at once, and right-clicking it gives a
+show as buttons under "Saved"; clicking one sets what both rows set at once, and right-clicking it gives a
 Delete item. They are kept in `saved-presets.txt` in the project folder (next to `shaders/`), which
 the viewer reads when it starts and writes again in full on every save and delete. It is plain
 text, one `preset <name>` line followed by one `setting value` line per setting (the tick box is
@@ -187,17 +195,17 @@ sphere and the sphere grid have no materials list.
   switch models.
 - Click a row to pick it; the picked material also flashes pink for a moment, so you can see which
   part of the model it is (**Flash selected** under the list does the same again). Under the list,
-  **Own blend** turns that material's own values on and off. Its Presets part, its five sliders and
+  **Own blend** turns that material's own values on and off. Its Presets part, its six sliders and
   its **Reset** button only show while it is ticked. The first time you tick it, its sliders start
   at the model-wide values, so nothing jumps. Unticking keeps its values: tick it again and they
   come back, so you can quickly compare a material with the model-wide look.
 - The picked material has its own **Presets** part with the same four mixes and the same saved
-  presets as the Blend section's Presets, but they set only this material's five sliders (Tone
+  presets as the Blend section's Presets, but they set only this material's six sliders (Tone
   mapping and the NPR shading are for the whole picture, so they stay model-wide). **Save current**
-  there saves a normal saved preset: its five blend sliders are this material's, everything else
+  there saves a normal saved preset: its six blend sliders are this material's, everything else
   is the current model-wide setting, so it also works in the Blend section's Presets.
-- The five sliders work like the model-wide ones. Their reset arrows go back to the model-wide
-  value. **Reset** next to Flash selected puts all five back to the model-wide sliders and forgets
+- The six sliders work like the model-wide ones. Their reset arrows go back to the model-wide
+  value. **Reset** next to Flash selected puts all six back to the model-wide sliders and forgets
   the kept values; Own blend stays ticked.
 - Only the Hybrid view uses the per-material values; PBR stays fully physical and NPR fully toon.
 - The model-wide sliders, the Mix buttons and the saved presets in the Blend section's Presets only
@@ -279,8 +287,8 @@ brightness", belong to the picked ramp (each ramp keeps its own values):
 
 | Slider | Two bands | Three bands | Range |
 |---|---|---|---|
-| Band edges: Edge (two bands) or First | 0.55 | 0.55 | 0.05 to 0.95 |
-| Band edges: Second | - | 0.70 | 0.05 to 0.95, at least 0.05 above First |
+| Band edges: Edge (two bands) or First | 0.55 | 0.55 | 0.05 to 0.95 (First up to 0.90) |
+| Band edges: Second | - | 0.70 | 0.10 to 0.95, at least 0.05 above First |
 | Band brightness: Dark | 0.3 | 0.25 | 0 to 1 |
 | Band brightness: Middle | - | 0.6 | 0 to 1 |
 | Band brightness: Lit | 1.0 | 1.0 | 0 to 1 |
@@ -297,9 +305,34 @@ dimmer on rough ones. Metals color it with their base color. Threshold moves its
 smaller; 0.5 puts the edge where the GGX shape has fallen to half its peak, 0 covers the whole lit
 side and 1 turns the highlight off) and Strength sets how bright it is (1 is as
 bright as a white surface facing the light). With "Follows ramp bands" ticked, a large highlight
-that reaches past a band edge dims to that band's brightness, like a painted toon highlight; off,
+that reaches past a band edge takes that band's brightness and band color, like a painted toon highlight; off,
 it is one shape that ends only where the light stops reaching. Unlike the PBR side, NPR metals keep their base color
 in the diffuse.
+
+Under "Band colors" each band of the picked ramp has a color (default white), which multiplies
+the base color like the band brightness does, so shadows can turn warm (rosy skin) or cool
+instead of only darker. The cast shadow falls in the dark band, so it takes the dark band's color
+and joins the dark side without a seam. "Ambient takes band colors" (under Ambient, default on)
+tints the NPR ambient with the same colors, so the fill light does not wash a colored shadow back
+to gray; off, the fill stays untinted.
+
+The rim light, under "Rim light", is a bright edge along the outline where the surface turns
+away from the camera, like a light from behind. It is added on top in its own color (not
+multiplied with the base color) and moves with the camera. The ground never gets it.
+
+| Control | Default | Range | What it does |
+|---|---|---|---|
+| Rim on | off | | Turns the rim light on |
+| Color | white | | Color of the rim |
+| Width | 0.3 | 0 to 1 | How far the rim reaches in from the outline: 0 shows nothing, 1 covers the side facing the camera |
+| Strength | 1 | 0 to 2 | Brightness, 1 is as bright as a white surface facing the light |
+| Lit side only | on | | Show the rim only where the light reaches, not in shadow or on the far side |
+| Rim uses normal maps | off | | Let the bumps of a normal map catch the rim too |
+
+By default the rim follows the smooth surface, so it is a clean ring even on bumpy materials. With
+"Rim uses normal maps" ticked (and Toon normal maps on) the bumps catch it as well, which on a
+rough surface breaks it into small specks. The ground under the model never gets a rim. Hybrid
+shows as much of it as the Rim blend slider says.
 
 The NPR ambient (the soft fill light) has three choices in the Source menu under "Ambient":
 
@@ -338,7 +371,7 @@ side of WaterBottle; black for most), metallic, roughness, the surface normal (a
 blue), the occlusion texture (how much of the surroundings each point sees, white where the
 model has none, before the occlusion strength), shadow visibility (white where the light reaches,
 black in shadow: the soft shadow in PBR, the hard toon shadow in NPR and their mix in Hybrid), and the diffuse, specular,
-ambient or reflections term alone. Specular is the highlight from the light, Ambient the fill light
+ambient, reflections or rim term alone (Rim only is black in PBR, which has no rim). Specular is the highlight from the light, Ambient the fill light
 from the environment and Reflections the environment seen in the surface. Debug views use the plain
 background. Both sides use metallic and roughness: the NPR side only for its highlight.
 
@@ -376,6 +409,10 @@ panel has:
 The sky light (the fill light and the reflections) is not darkened by this shadow, because it
 comes from everywhere; see Environment lighting below.
 
+Known limit: with the light only a few degrees above the floor, the shadow's edges on the floor
+turn into long steps. Each pixel of the shadow map then covers a long strip of floor, so every
+step of the map's edge is stretched along the light. Map size 4096 halves the steps.
+
 ### Tone mapping
 
 The lighting can get brighter than a screen can show, so the picture goes through one last step
@@ -395,9 +432,9 @@ on, both ends are the same, so that slider changes nothing.
 
 The Tone mapping on debug view tick decides whether a debug view gets this step too. It
 sets itself each time you pick a debug view: off for base color, emissive, metallic, roughness,
-normal, occlusion and shadow, on for the diffuse, specular, ambient and reflections terms (which are light and can go
+normal, occlusion and shadow, on for the diffuse, specular, ambient, reflections and rim terms (which are light and can go
 above 1). You
-can change it afterwards. Metallic, roughness, normal and shadow are numbers rather than colors, so
+can change it afterwards. Metallic, roughness, normal, occlusion and shadow are numbers rather than colors, so
 they are always shown as stored, without the sRGB step. The Default view always
 gets the full step, so the tick is grayed out there.
 

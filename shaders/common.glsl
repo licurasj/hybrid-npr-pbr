@@ -91,6 +91,7 @@ uniform float uWeightDiffuse;
 uniform float uWeightSpecular;
 uniform float uWeightAmbient;
 uniform float uWeightReflections;
+uniform float uWeightRim;           // the rim has no physical version, so 0 is no rim at all
 
 // Tint of the material picked in the panel's Materials list, from 0 (none) to 1, set for a moment
 // by the Flash selected button so it is easy to see which part a material name belongs to

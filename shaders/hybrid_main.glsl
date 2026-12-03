@@ -144,8 +144,9 @@ void main() {
   l.radiance = uLightRadiance;
 
   // How much of the direct light reaches this point, from the shadow map
-  // Only the light's own terms take it; the fill light and the reflections come from the whole
-  // sky, so they are not dimmed by the light's shadow.
+  // The light's own terms take it. The physical fill light and the reflections come from the whole
+  // sky, so they are not dimmed by the light's shadow. The toon fill (Flat and From sky) only
+  // takes the shadowed band's color, when "Ambient takes band colors" is ticked.
   // The lookup is moved out along the plain normal: it only has to leave the real surface, and
   // the bumps of the normal map would move it in a different direction at every pixel and add
   // speckles to the shadow, not detail.
@@ -157,8 +158,17 @@ void main() {
   // in the normal, see the normal map above).
   vec3 diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(toon, l, shadow, vis), uWeightDiffuse);
   vec3 specular = mix(specularPhysical(s, l, shadow), specularStylized(toon, l, shadow), uWeightSpecular);
-  vec3 ambient = mix(ambientPhysical(s), ambientStylized(toon), uWeightAmbient);
+  vec3 ambient = mix(ambientPhysical(s), ambientStylized(toon, l, shadow, vis), uWeightAmbient);
   vec3 reflections = mix(reflectionsPhysical(s), reflectionsStylized(toon), uWeightReflections);
+  // The rim light has no physical version (Fresnel is already part of the physical terms), so
+  // its blend goes from no rim at 0 to the full toon rim at 1.
+  // It uses the plain normal unless Rim uses normal maps is ticked: the bumps of a normal map break
+  // the rim into specks, while the plain normal gives a clean ring.
+  Surface rimSurface = toon;
+  if (!uRimUsesNormalMaps) {
+    rimSurface.N = plainN;
+  }
+  vec3 rim = mix(vec3(0.0), rimStylized(rimSurface, l, shadow), uWeightRim);
 
   // Debug views show one value on its own, in the same order as the debug view menu
   // The numbers are kept in step by hand with DEBUG_VIEW_NAMES in src/ui.cpp and the DEBUG_
@@ -193,10 +203,12 @@ void main() {
     fragColor = vec4(ambient, 1.0);
   } else if (uDebugView == 11) {
     fragColor = vec4(reflections, 1.0);
+  } else if (uDebugView == 12) {
+    fragColor = vec4(rim, 1.0);
   } else {
-    // The lit picture adds the four light terms and the glow
+    // The lit picture adds the four light terms, the rim light and the glow
     // The glow lights only its own pixels, not other surfaces.
-    fragColor = vec4(diffuse + specular + ambient + reflections + emissive, 1.0);
+    fragColor = vec4(diffuse + specular + ambient + reflections + rim + emissive, 1.0);
   }
 
   // Keep the color inside what the HDR picture can hold (see HDR_MAX in environment.glsl)

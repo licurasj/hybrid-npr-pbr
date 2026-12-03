@@ -131,6 +131,9 @@ static void applyPanelTheme() {
   style.WindowBorderSize = 1.0f;
   style.FrameRounding = 3.0f;
   style.GrabRounding = 3.0f;
+
+  // Grayed-out controls are drawn fainter than ImGui's default (0.6) so they stand out at a glance
+  style.DisabledAlpha = 0.20f;
 }
 
 
@@ -140,12 +143,13 @@ static void applyPanelTheme() {
 static const char* const DEBUG_VIEW_NAMES[] = {
   "Default", "Base color", "Emissive", "Metallic", "Roughness", "Normal", "Occlusion",
   "Shadow visibility", "Diffuse only", "Specular only", "Ambient only", "Reflections only",
+  "Rim only",
 };
 
 
 // Whether a debug view gets exposure and the tone curve when it is picked
 // Base color, emissive, metallic, roughness, normal, occlusion and shadow are shown as they are stored,
-// while the diffuse, specular, ambient and reflection terms are light that can go above 1.
+// while the diffuse, specular, ambient, reflection and rim terms are light that can go above 1.
 static bool debugViewWantsToneMapping(int debugView) {
   return debugView == 0 || debugView >= 8;
 }
@@ -273,9 +277,26 @@ static void resetArrow(const char* label, glm::vec3* value, glm::vec3 defaultVal
 // The right-click menu that switches to other number styles is turned off, so the reset arrow,
 // which compares these 0 to 255 numbers, always matches what the box shows.
 static void colorBox(const char* label, glm::vec3* value) {
-  ImGui::SetNextItemWidth(widthForLongLabel(label));
+  float width = widthForLongLabel(label);
+  ImGui::SetNextItemWidth(width);
   ImGui::ColorEdit3(label, &value->x, ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_Uint8 |
                                       ImGuiColorEditFlags_NoOptions);
+
+  // ImGui keeps the color square at full color in a grayed-out row, so here it is covered with
+  // the panel color to fade it as much as the rest of the row. The stored color is not touched.
+  // The square is the last part of the box, so its right edge is at the box width.
+  if (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) {
+    ImGuiStyle& style = ImGui::GetStyle();
+    float size = ImGui::GetFrameHeight();
+    ImVec2 boxStart = ImGui::GetItemRectMin();
+    ImVec2 squareMin(boxStart.x + width - size, boxStart.y);
+    ImVec2 squareMax(boxStart.x + width, boxStart.y + size);
+    ImVec4 cover = style.Colors[ImGuiCol_WindowBg];
+    // GetColorU32 would fade this cover too, so the color is converted directly
+    cover.w = 1.0f - style.DisabledAlpha;
+    ImU32 coverColor = ImGui::ColorConvertFloat4ToU32(cover);
+    ImGui::GetWindowDrawList()->AddRectFilled(squareMin, squareMax, coverColor, style.FrameRounding);
+  }
 }
 
 
@@ -476,11 +497,21 @@ static bool nprChanged(const Settings& s, const Settings& d) {
          sliderChanged(s.threeBandDark, d.threeBandDark, VALUE_FORMAT) ||
          sliderChanged(s.threeBandMiddle, d.threeBandMiddle, VALUE_FORMAT) ||
          sliderChanged(s.threeBandLit, d.threeBandLit, VALUE_FORMAT) ||
+         colorChanged(s.twoBandDarkColor, d.twoBandDarkColor) ||
+         colorChanged(s.twoBandLitColor, d.twoBandLitColor) ||
+         colorChanged(s.threeBandDarkColor, d.threeBandDarkColor) ||
+         colorChanged(s.threeBandMiddleColor, d.threeBandMiddleColor) ||
+         colorChanged(s.threeBandLitColor, d.threeBandLitColor) ||
          sliderChanged(s.shadowThreshold, d.shadowThreshold, VALUE_FORMAT) ||
          sliderChanged(s.highlightThreshold, d.highlightThreshold, VALUE_FORMAT) ||
          sliderChanged(s.highlightStrength, d.highlightStrength, VALUE_FORMAT) ||
          s.highlightFollowsRamp != d.highlightFollowsRamp ||
-         s.toonAmbient != d.toonAmbient || colorChanged(s.ambientColor, d.ambientColor);
+         s.toonAmbient != d.toonAmbient || colorChanged(s.ambientColor, d.ambientColor) ||
+         s.ambientTakesBandColors != d.ambientTakesBandColors ||
+         s.rimOn != d.rimOn || colorChanged(s.rimColor, d.rimColor) ||
+         sliderChanged(s.rimWidth, d.rimWidth, VALUE_FORMAT) ||
+         sliderChanged(s.rimStrength, d.rimStrength, VALUE_FORMAT) ||
+         s.rimLitSideOnly != d.rimLitSideOnly || s.rimUsesNormalMaps != d.rimUsesNormalMaps;
 }
 
 static bool blendChanged(const Settings& s, const Settings& d) {
@@ -555,12 +586,24 @@ static void resetNpr(Settings& s, const Settings& d) {
   s.threeBandDark = d.threeBandDark;
   s.threeBandMiddle = d.threeBandMiddle;
   s.threeBandLit = d.threeBandLit;
+  s.twoBandDarkColor = d.twoBandDarkColor;
+  s.twoBandLitColor = d.twoBandLitColor;
+  s.threeBandDarkColor = d.threeBandDarkColor;
+  s.threeBandMiddleColor = d.threeBandMiddleColor;
+  s.threeBandLitColor = d.threeBandLitColor;
   s.shadowThreshold = d.shadowThreshold;
   s.highlightThreshold = d.highlightThreshold;
   s.highlightStrength = d.highlightStrength;
   s.highlightFollowsRamp = d.highlightFollowsRamp;
   s.toonAmbient = d.toonAmbient;
   s.ambientColor = d.ambientColor;
+  s.ambientTakesBandColors = d.ambientTakesBandColors;
+  s.rimOn = d.rimOn;
+  s.rimColor = d.rimColor;
+  s.rimWidth = d.rimWidth;
+  s.rimStrength = d.rimStrength;
+  s.rimLitSideOnly = d.rimLitSideOnly;
+  s.rimUsesNormalMaps = d.rimUsesNormalMaps;
 }
 
 static void resetBlend(Settings& s, const Settings& d) {
@@ -631,7 +674,7 @@ void loadSavedPresetList(const std::string& path) {
 
 // Save the NPR shading and blend settings under the name in the given name box
 // A preset with the same name is replaced, so saving under the same name again updates it.
-// With a material, its five blend sliders are saved in place of the model-wide ones.
+// With a material, its six blend sliders are saved in place of the model-wide ones.
 static void saveCurrentPreset(const Settings& settings, char* nameBox, const MaterialBlend* material) {
   // The name without the spaces around it
   std::string name = nameBox;
@@ -639,7 +682,7 @@ static void saveCurrentPreset(const Settings& settings, char* nameBox, const Mat
   name.erase(name.find_last_not_of(' ') + 1);
   if (!validPresetName(name)) {
     savedPresetsMessage = "Type a name of 1 to " + std::to_string(SAVED_PRESET_NAME_MAX) +
-                          " characters, without ##";
+                          " bytes (fewer letters in scripts like Chinese), without ##";
     return;
   }
   // The new list is written first and only kept when the file was written,
@@ -684,17 +727,17 @@ static bool subPart(const char* label) {
 
 // The saved presets: one button each, a Delete item on right-click, and a name box with a Save
 // current button
-// With material set to nullptr this is the model-wide list: a button sets the NPR shading and the
-// six blend sliders, and Save current saves the current settings. With a material it is the same
-// list for that material: a button sets only the material's five blend sliders (and ticks Own
-// blend), and Save current saves the material's five sliders with the current model-wide NPR
-// shading and Tone mapping, so the file stays the same kind of file.
+// With material set to nullptr this is the model-wide list: a button sets the NPR shading, the
+// six blend sliders and the Tone mapping slider, and Save current saves the current settings.
+// With a material it is the same list for that material: a button sets only the material's six
+// blend sliders (and ticks Own blend), and Save current saves the material's six sliders with the
+// current model-wide NPR shading and Tone mapping, so the file stays the same kind of file.
 static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
   ImGui::PushID(material == nullptr ? "Model presets" : "Material presets");
   char* nameBox = (material == nullptr) ? newPresetName : newMaterialPresetName;
   const char* buttonTip = (material == nullptr)
       ? "Sets the NPR shading and the blend sliders\nRight-click to delete"
-      : "Sets this material's five blend sliders only\nRight-click to delete";
+      : "Sets this material's six blend sliders only\nRight-click to delete";
 
   // The caption only shows once there is something under it
   if (!savedPresets.empty()) {
@@ -753,7 +796,7 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
   }
   ImGui::SetItemTooltip(material == nullptr
       ? "Save the NPR shading and the blend sliders under this name"
-      : "Save this material's five blend sliders under this name\n"
+      : "Save this material's six blend sliders under this name\n"
         "(with the model-wide NPR shading and Tone mapping, so it works above too)");
   if (!savedPresetsMessage.empty()) {
     ImGui::TextWrapped("%s", savedPresetsMessage.c_str());
@@ -762,21 +805,29 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
 }
 
 
-// The Presets part of the Blend section: toon styles, mixes and the saved presets
-// A toon style sets the NPR shading section and a mix sets the blend sliders, so the two rows can
-// be combined freely. See presets.cpp for their values.
-static void presetsPart(Settings& settings) {
-  if (!subPart("Presets###blendPresets")) {
-    return;
-  }
+// The Toon style row at the top of the NPR shading section, right above the settings it sets
+// A toon style sets the whole NPR shading section and nothing else, so it goes with any mix of
+// the Blend section. See presets.cpp for their values.
+static void toonStyleRow(Settings& settings) {
   ImGui::TextDisabled("Toon style");
   for (int i = 0; i < TOON_STYLE_PRESET_COUNT; i++) {
-    // The ID keeps the two rows apart even if a style and a mix get the same name
+    // The ID keeps these apart from the mix buttons even if a style and a mix share a name
     ImGui::PushID("Toon style");
     if (wrappingButton(TOON_STYLE_PRESETS[i].name, TOON_STYLE_PRESETS[i].tip, i == 0)) {
       applyToonStyle(settings, TOON_STYLE_PRESETS[i]);
     }
     ImGui::PopID();
+  }
+}
+
+
+// The Presets part of the Blend section: the mixes and the saved presets
+// A mix sets the blend sliders and goes with any toon style (at the top of the NPR shading
+// section). A saved preset holds the blend sliders, the NPR shading and Tone mapping together.
+// See presets.cpp for the mix values.
+static void presetsPart(Settings& settings) {
+  if (!subPart("Presets###blendPresets")) {
+    return;
   }
   ImGui::TextDisabled("Mix");
   for (int i = 0; i < MIX_PRESET_COUNT; i++) {
@@ -1036,7 +1087,7 @@ static bool materialsPart(Settings& settings, const Model& model) {
   float flashWidth = ImGui::CalcTextSize(flashText).x + style.FramePadding.x * 2.0f;
   float rowEnd = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
   if (blend.own) {
-    // Whether any of the five differs from the model-wide slider, as the reset arrows test it
+    // Whether any of the six differs from the model-wide slider, as the reset arrows test it
     bool differsFromModel = false;
     for (int i = 0; i < WEIGHT_COUNT; i++) {
       if (sliderChanged(blend.weights[i], settings.weights[i], VALUE_FORMAT)) {
@@ -1053,7 +1104,7 @@ static bool materialsPart(Settings& settings, const Model& model) {
       blend.kept = false;
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Put this material's five sliders back to the model-wide ones");
+    ImGui::SetItemTooltip("Put this material's six sliders back to the model-wide ones");
   }
   ImGui::SameLine(rowEnd - flashWidth);
   if (ImGui::Button(flashText)) {
@@ -1067,7 +1118,7 @@ static bool materialsPart(Settings& settings, const Model& model) {
     return true;
   }
 
-  // Its own Presets part: the four mixes and the saved presets, for this material's five sliders
+  // Its own Presets part: the four mixes and the saved presets, for this material's six sliders
   // only (Tone mapping and the NPR shading stay model-wide)
   if (subPart("Presets###materialPresets")) {
     ImGui::TextDisabled("Mix");
@@ -1084,15 +1135,26 @@ static bool materialsPart(Settings& settings, const Model& model) {
     savedPresetsPart(settings, &blend);
   }
 
-  // The five sliders; each reset arrow puts the value back to the model-wide slider
+  // The six sliders; each reset arrow puts the value back to the model-wide slider
   const char* blendTip = "0 = PBR, 1 = NPR\nThe arrow goes back to the model-wide value";
-  const char* labels[WEIGHT_COUNT] = { "Shadow", "Diffuse", "Specular", "Ambient", "Reflections" };
+  const char* labels[WEIGHT_COUNT] = { "Shadow", "Diffuse", "Specular", "Ambient", "Reflections",
+                                       "Rim" };
   ImGui::PushID("Material sliders");
   // The same width as the model-wide sliders, so the bars line up
   ImGui::PushItemWidth(widthForLongLabel("Tone mapping"));
+  // A changed slider marks the values as the material's own, so after the Reset button an edit is
+  // still kept when Own blend is unticked and ticked again
   for (int i = 0; i < WEIGHT_COUNT; i++) {
+    float before = blend.weights[i];
+    // The Shadow slider is greyed out while shadows are off and the Rim slider while the rim is
+    // off, as they change nothing then
+    ImGui::BeginDisabled((i == 0 && !settings.shadowsOn) || (i == 5 && !settings.rimOn));
     sliderWithBox(labels[i], &blend.weights[i], settings.weights[i], 0.0f, 1.0f, VALUE_FORMAT,
                   blendTip);
+    ImGui::EndDisabled();
+    if (blend.weights[i] != before) {
+      blend.kept = true;
+    }
   }
   ImGui::PopItemWidth();
   ImGui::PopID();
@@ -1225,8 +1287,13 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
 
     // The same tooltip on every blend slider
     const char* blendTip = "0 = PBR, 1 = NPR";
+    // Greyed out while shadows are off, as it changes nothing then
+    ImGui::BeginDisabled(!settings.shadowsOn);
     sliderWithBox("Shadow", &settings.weights[0], defaults.weights[0], 0.0f, 1.0f, VALUE_FORMAT,
-                  blendTip);
+                  "0 = PBR, 1 = NPR\nOnly the cast shadow's edge changes, from soft to hard;\n"
+                  "inside stays dark and outside stays lit.\n"
+                  "Easiest to see with the Shadow visibility debug view");
+    ImGui::EndDisabled();
     sliderWithBox("Diffuse", &settings.weights[1], defaults.weights[1], 0.0f, 1.0f, VALUE_FORMAT,
                   blendTip);
     sliderWithBox("Specular", &settings.weights[2], defaults.weights[2], 0.0f, 1.0f, VALUE_FORMAT,
@@ -1235,11 +1302,23 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                   blendTip);
     sliderWithBox("Reflections", &settings.weights[4], defaults.weights[4], 0.0f, 1.0f, VALUE_FORMAT,
                   "0 = PBR, 1 = NPR\nNPR has no reflections yet, so toward NPR they fade out");
+    // Greyed out while the rim is off, as it changes nothing then; the value is kept
+    ImGui::BeginDisabled(!settings.rimOn);
+    sliderWithBox("Rim", &settings.weights[5], defaults.weights[5], 0.0f, 1.0f, VALUE_FORMAT,
+                  "0 = PBR, 1 = NPR\nPBR has no rim light, so toward PBR it fades out.\n"
+                  "Greyed out until Rim on is ticked in NPR shading.\n"
+                  "The ground never has a rim");
+    ImGui::EndDisabled();
 
     // Exposure and the tone curve of the Hybrid view, between how PBR and NPR get them
-    // When NPR uses tone mapping is ticked, both ends are the same and this slider changes nothing.
+    // When NPR uses tone mapping is ticked, both ends are the same and this slider changes nothing,
+    // so it is greyed out then.
+    ImGui::BeginDisabled(settings.toonUsesToneMapping);
     sliderWithBox("Tone mapping", &settings.toneMappingWeight, defaults.toneMappingWeight,
-                  0.0f, 1.0f, VALUE_FORMAT, blendTip);
+                  0.0f, 1.0f, VALUE_FORMAT,
+                  "0 = PBR, 1 = NPR\nGreyed out while NPR uses tone mapping is ticked,\n"
+                  "as both ends are the same then");
+    ImGui::EndDisabled();
 
     // Normal maps of a model file or a sphere material, for each side on its own, and how strong
     // they are (the Plain sphere has no normal map)
@@ -1253,8 +1332,11 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
       resetArrow("Toon normal maps", &settings.toonNormalMaps, defaults.toonNormalMaps);
       // Its label is longer than "Tone mapping", so its bar is a little shorter to leave room
       ImGui::PushItemWidth(widthForLongLabel("Normal strength"));
+      // Greyed out while neither side uses the normal maps
+      ImGui::BeginDisabled(!settings.realisticNormalMaps && !settings.toonNormalMaps);
       sliderWithBox("Normal strength", &settings.normalStrength, defaults.normalStrength, 0.0f, 2.0f,
                     VALUE_FORMAT, "How strongly the normal maps bend the light\n0 = flat, 1 = as in the file");
+      ImGui::EndDisabled();
       ImGui::PopItemWidth();
     }
     ImGui::PopItemWidth();
@@ -1342,6 +1424,8 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     ImGui::Checkbox("Shadows on", &settings.shadowsOn);
     ImGui::SetItemTooltip("Off lights everything as if nothing were in the way of the light");
     resetArrow("Shadows on", &settings.shadowsOn, defaults.shadowsOn);
+    // The rest only changes the shadow, so it is greyed out while shadows are off
+    ImGui::BeginDisabled(!settings.shadowsOn);
     sliderWithBox("Softness", &settings.shadowSoftness, defaults.shadowSoftness, 0.0f, 2.0f, VALUE_FORMAT,
                   "Width of the soft shadow edge, in shadow map texels between the reads");
     sliderWithBox("Bias", &settings.shadowBias, defaults.shadowBias, 0.0f, 4.0f, VALUE_FORMAT,
@@ -1353,6 +1437,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     ImGui::Combo("Map size", &settings.shadowMapSizeChoice, "1024\0" "2048\0" "4096\0");
     ImGui::SetItemTooltip("Texels along each side of the shadow map. Bigger is sharper and slower");
     resetArrow("Map size", &settings.shadowMapSizeChoice, defaults.shadowMapSizeChoice);
+    ImGui::EndDisabled();
   }
 
   // The environment image lights the PBR side from all around and is shown behind the model
@@ -1368,11 +1453,14 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     resetArrow("Environment", &settings.environmentChoice, defaults.environmentChoice);
 
     // The order matches BACKGROUND_SKY, BACKGROUND_BLURRED_SKY and BACKGROUND_PLAIN
+    // Debug views always use the plain background, so the menu is greyed out then
+    ImGui::BeginDisabled(settings.debugView != 0);
     ImGui::SetNextItemWidth(widthForLongLabel("Background"));
     ImGui::Combo("Background", &settings.backgroundChoice, "Sky\0Blurred sky\0Plain\0");
     ImGui::SetItemTooltip("What is drawn behind the model in every view.\n"
                           "The environment lights the model either way. Debug views use Plain");
     resetArrow("Background", &settings.backgroundChoice, defaults.backgroundChoice);
+    ImGui::EndDisabled();
 
     // The Light section has an Intensity slider too, so this section gets its own ID scope
     // to keep the two apart
@@ -1415,7 +1503,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     // The normal picture always gets exposure and the curve, so the tick is only for debug views
     ImGui::BeginDisabled(settings.debugView == 0);
     ImGui::Checkbox("Tone mapping on debug view", &settings.debugViewToneMapping);
-    ImGui::SetItemTooltip("Data views (metallic, roughness, normal, shadow) get exposure and the curve\n"
+    ImGui::SetItemTooltip("Data views (metallic, roughness, normal, occlusion, shadow) get exposure and the curve\n"
                           "but no sRGB step, so their numbers stay as stored");
     resetArrow("Tone mapping on debug view", &settings.debugViewToneMapping,
                debugViewWantsToneMapping(settings.debugView));
@@ -1460,6 +1548,9 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     resetNpr(settings, defaults);
   }
   if (open) {
+    // The toon styles first, then the settings they set
+    toonStyleRow(settings);
+
     // The ramp splits the toon diffuse into flat bands
     // Each ramp keeps its own values, so only the sliders of the picked one are shown.
     ImGui::Combo("Ramp", &settings.rampChoice, "Two bands\0Three bands\0");
@@ -1502,15 +1593,43 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
       sliderWithBox("Lit", &settings.threeBandLit, defaults.threeBandLit, 0.0f, 1.0f,
                     VALUE_FORMAT, bandTip);
     }
+    // Band colors multiply the base color like the brightness does; white changes nothing
+    // The ID keeps these Dark and Lit apart from the brightness sliders above.
+    const char* colorTip = "Color of this band, multiplied with the base color.\n"
+                           "White leaves it as it is; the cast shadow takes the dark band's color";
+    ImGui::TextDisabled("Band colors");
+    ImGui::PushID("Band colors");
+    if (settings.rampChoice == 0) {
+      colorBox("Dark", &settings.twoBandDarkColor);
+      ImGui::SetItemTooltip("%s", colorTip);
+      resetArrow("Dark", &settings.twoBandDarkColor, defaults.twoBandDarkColor);
+      colorBox("Lit", &settings.twoBandLitColor);
+      ImGui::SetItemTooltip("%s", colorTip);
+      resetArrow("Lit", &settings.twoBandLitColor, defaults.twoBandLitColor);
+    } else {
+      colorBox("Dark", &settings.threeBandDarkColor);
+      ImGui::SetItemTooltip("%s", colorTip);
+      resetArrow("Dark", &settings.threeBandDarkColor, defaults.threeBandDarkColor);
+      colorBox("Middle", &settings.threeBandMiddleColor);
+      ImGui::SetItemTooltip("%s", colorTip);
+      resetArrow("Middle", &settings.threeBandMiddleColor, defaults.threeBandMiddleColor);
+      colorBox("Lit", &settings.threeBandLitColor);
+      ImGui::SetItemTooltip("%s", colorTip);
+      resetArrow("Lit", &settings.threeBandLitColor, defaults.threeBandLitColor);
+    }
+    ImGui::PopID();
 
     // The toon shadow is a sharp edge cut from the soft shadow
     // The ID keeps this Threshold apart from the highlight's Threshold below.
     ImGui::TextDisabled("Shadow");
     ImGui::PushID("Shadow");
+    // With shadows off every point counts as lit, so the threshold changes nothing then
+    ImGui::BeginDisabled(!settings.shadowsOn);
     sliderWithBox("Threshold", &settings.shadowThreshold, defaults.shadowThreshold,
                   0.05f, 0.95f, VALUE_FORMAT,
                   "How much of the light a point must see to count as lit.\n"
                   "Higher makes cast shadows reach further into their soft edge");
+    ImGui::EndDisabled();
     ImGui::PopID();
 
     // The toon highlight is a flat spot whose size follows the roughness
@@ -1522,9 +1641,43 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     sliderWithBox("Strength", &settings.highlightStrength, defaults.highlightStrength,
                   0.0f, 4.0f, VALUE_FORMAT, "1 is as bright as a white surface facing the light");
     ImGui::Checkbox("Follows ramp bands", &settings.highlightFollowsRamp);
-    ImGui::SetItemTooltip("Dim the highlight to the ramp band it falls in, like painted toon art.\n"
+    ImGui::SetItemTooltip("Give the highlight the brightness and color of the ramp band it falls in,\n"
+                          "like painted toon art.\n"
                           "Off, it is one shape that ends only where the light stops reaching");
     resetArrow("Follows ramp bands", &settings.highlightFollowsRamp, defaults.highlightFollowsRamp);
+
+    // The rim light is a bright edge where the surface turns away from the camera
+    // The ID keeps this Strength apart from the highlight's Strength above.
+    ImGui::TextDisabled("Rim light");
+    ImGui::PushID("Rim light");
+    ImGui::Checkbox("Rim on", &settings.rimOn);
+    ImGui::SetItemTooltip("A bright edge along the outline, added on top of the toon shading.\n"
+                          "The Rim slider in Blend says how much of it the Hybrid view shows.\n"
+                          "The rim settings below are greyed out while this is off");
+    resetArrow("Rim on", &settings.rimOn, defaults.rimOn);
+    // The rest is greyed out while the rim is off, as it changes nothing then; the values are kept
+    ImGui::BeginDisabled(!settings.rimOn);
+    colorBox("Color", &settings.rimColor);
+    ImGui::SetItemTooltip("Color of the rim, not multiplied with the base color");
+    resetArrow("Color", &settings.rimColor, defaults.rimColor);
+    sliderWithBox("Width", &settings.rimWidth, defaults.rimWidth, 0.0f, 1.0f, VALUE_FORMAT,
+                  "How far the rim reaches in from the outline:\n"
+                  "0 shows nothing, 1 covers the side facing the camera");
+    sliderWithBox("Strength", &settings.rimStrength, defaults.rimStrength, 0.0f, 2.0f,
+                  VALUE_FORMAT, "1 is as bright as a white surface facing the light");
+    ImGui::Checkbox("Lit side only", &settings.rimLitSideOnly);
+    ImGui::SetItemTooltip("Show the rim only where the light reaches:\n"
+                          "not in shadow and not on the side facing away from the light");
+    resetArrow("Lit side only", &settings.rimLitSideOnly, defaults.rimLitSideOnly);
+    // The rim can only take the bumps the toon side has, so this also needs Toon normal maps
+    ImGui::BeginDisabled(!settings.toonNormalMaps);
+    ImGui::Checkbox("Rim uses normal maps", &settings.rimUsesNormalMaps);
+    ImGui::SetItemTooltip("Let the bumps of a normal map catch the rim (with Toon normal maps on).\n"
+                          "Off, the rim follows the smooth surface and stays a clean ring");
+    resetArrow("Rim uses normal maps", &settings.rimUsesNormalMaps, defaults.rimUsesNormalMaps);
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();
+    ImGui::PopID();
 
     // The toon ambient is the soft fill light of the stylized side
     // The order matches TOON_AMBIENT_FLAT, TOON_AMBIENT_SKY and TOON_AMBIENT_SKY_BANDED.
@@ -1541,6 +1694,11 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     colorBox("Ambient color", &settings.ambientColor);
     ImGui::EndDisabled();
     resetArrow("Ambient color", &settings.ambientColor, defaults.ambientColor);
+    ImGui::Checkbox("Ambient takes band colors", &settings.ambientTakesBandColors);
+    ImGui::SetItemTooltip("Tint the ambient with the band colors (not their brightness),\n"
+                          "so a colored shadow is not washed out by the fill light");
+    resetArrow("Ambient takes band colors", &settings.ambientTakesBandColors,
+               defaults.ambientTakesBandColors);
   }
 
   // A double-click reset waits for the mouse button to be let go. Once the button is up and every

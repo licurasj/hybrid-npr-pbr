@@ -27,24 +27,39 @@ struct ToonStylePreset {
   float threeBandDark;
   float threeBandMiddle;
   float threeBandLit;
+  // Band colors, sRGB like the panel shows them: two-band dark and lit, then three-band dark,
+  // middle and lit
+  glm::vec3 twoBandDarkColor;
+  glm::vec3 twoBandLitColor;
+  glm::vec3 threeBandDarkColor;
+  glm::vec3 threeBandMiddleColor;
+  glm::vec3 threeBandLitColor;
   float shadowThreshold;
   float highlightThreshold;
   float highlightStrength;
   bool highlightFollowsRamp;
   int toonAmbient;
   glm::vec3 ambientColor;
+  bool ambientTakesBandColors;
+  // Rim light: on, color (sRGB), width, strength, lit side only, uses normal maps
+  bool rimOn;
+  glm::vec3 rimColor;
+  float rimWidth;
+  float rimStrength;
+  bool rimLitSideOnly;
+  bool rimUsesNormalMaps;
 };
 
-// One mix: the five blend sliders and the tone mapping slider of the Blend section
+// One mix: the six blend sliders and the tone mapping slider of the Blend section
 struct MixPreset {
   const char* name;
   const char* tip;
-  // Shadow, diffuse, specular, ambient and reflections, 0 is PBR and 1 is NPR
+  // Shadow, diffuse, specular, ambient, reflections and rim, 0 is PBR and 1 is NPR
   float weights[WEIGHT_COUNT];
   float toneMappingWeight;
 };
 
-const int TOON_STYLE_PRESET_COUNT = 2;
+const int TOON_STYLE_PRESET_COUNT = 3;
 const int MIX_PRESET_COUNT = 4;
 
 extern const ToonStylePreset TOON_STYLE_PRESETS[TOON_STYLE_PRESET_COUNT];
@@ -58,7 +73,8 @@ void applyMix(Settings& settings, const MixPreset& preset);
 
 
 // Saved presets, made with the Save current button and kept in a text file
-// A saved preset holds both rows at once: every NPR shading setting and the six blend sliders.
+// A saved preset holds both rows at once: every NPR shading setting, the six blend
+// sliders and the Tone mapping slider.
 // Only those settings of values are used; the rest of it stays at the defaults.
 struct SavedPreset {
   std::string name;
@@ -68,7 +84,7 @@ struct SavedPreset {
 // Longest name a saved preset may have, so its button still fits in the panel
 const int SAVED_PRESET_NAME_MAX = 32;
 
-// Whether a name can be used for a saved preset: 1 to SAVED_PRESET_NAME_MAX characters, no "##"
+// Whether a name can be used for a saved preset: 1 to SAVED_PRESET_NAME_MAX bytes, no "##"
 bool validPresetName(const std::string& name);
 
 // A saved preset with this name that holds the current NPR shading and blend settings

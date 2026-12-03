@@ -77,6 +77,7 @@ static void setToonAmbientUniforms(GLuint program, const EnvironmentMap& environ
   setUniform(program, "uToonAmbient", toonAmbient);
   // The ambient color is picked by eye, so it is turned into a linear value like the base color
   setUniform(program, "uAmbientColor", srgbToLinear(settings.ambientColor));
+  setUniform(program, "uAmbientTakesBandColors", settings.ambientTakesBandColors ? 1 : 0);
   setUniform(program, "uBrightestFill", environment.brightestFill);
   // The 9 numbers of the sky's fill light go in as one array of 9 colors
   glUniform3fv(glGetUniformLocation(program, "uSkyLight"), SKY_LIGHT_COUNT, &environment.skyLight[0].x);
@@ -96,19 +97,34 @@ static void setSharedUniforms(GLuint program, const Model& model, const Camera& 
   setUniform(program, "uHighlightStrength", settings.highlightStrength);
   setUniform(program, "uHighlightFollowsRamp", settings.highlightFollowsRamp ? 1 : 0);
   setUniform(program, "uShadowThreshold", settings.shadowThreshold);
+  // Rim light; its color is picked by eye, so it is turned into a linear value
+  // Whether it is on is set before each draw, because the ground never gets it.
+  setUniform(program, "uRimColor", srgbToLinear(settings.rimColor));
+  setUniform(program, "uRimWidth", settings.rimWidth);
+  setUniform(program, "uRimStrength", settings.rimStrength);
+  setUniform(program, "uRimLitSideOnly", settings.rimLitSideOnly ? 1 : 0);
+  setUniform(program, "uRimUsesNormalMaps", settings.rimUsesNormalMaps ? 1 : 0);
 
-  // Band edges and brightness of the ramp picked in the panel
+  // Band edges, brightness and colors of the ramp picked in the panel
+  // The colors are picked by eye, so they are turned into linear values like the base color.
+  // With two bands the middle color is not used.
   if (settings.rampChoice == 0) {
     setUniform(program, "uBandCount", 2);
     setUniform(program, "uFirstEdge", settings.twoBandEdge);
     setUniform(program, "uSecondEdge", 1.0f);
     setUniform(program, "uBandBrightness", glm::vec3(settings.twoBandDark, settings.twoBandLit, 1.0f));
+    setUniform(program, "uDarkBandColor", srgbToLinear(settings.twoBandDarkColor));
+    setUniform(program, "uMiddleBandColor", glm::vec3(1.0f));
+    setUniform(program, "uLitBandColor", srgbToLinear(settings.twoBandLitColor));
   } else {
     setUniform(program, "uBandCount", 3);
     setUniform(program, "uFirstEdge", settings.threeBandFirstEdge);
     setUniform(program, "uSecondEdge", settings.threeBandSecondEdge);
     setUniform(program, "uBandBrightness",
                glm::vec3(settings.threeBandDark, settings.threeBandMiddle, settings.threeBandLit));
+    setUniform(program, "uDarkBandColor", srgbToLinear(settings.threeBandDarkColor));
+    setUniform(program, "uMiddleBandColor", srgbToLinear(settings.threeBandMiddleColor));
+    setUniform(program, "uLitBandColor", srgbToLinear(settings.threeBandLitColor));
   }
 
   // Each texture in the shader reads from its own texture unit
@@ -271,6 +287,7 @@ static void setViewWeights(GLuint program, int view, const float* hybridWeights)
   setUniform(program, "uWeightSpecular", weights[2]);
   setUniform(program, "uWeightAmbient", weights[3]);
   setUniform(program, "uWeightReflections", weights[4]);
+  setUniform(program, "uWeightRim", weights[5]);
 }
 
 
@@ -561,12 +578,15 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
     setUniform(program, "uProjection", projection);
 
     setUniform(program, "uModel", fitModelMatrix(model));
+    setUniform(program, "uRimOn", settings.rimOn ? 1 : 0);
     drawModel(program, model, settings, views[i], materialBlends);
 
     // The ground is already in place in world space, so it is not moved or scaled.
     // It always uses the model-wide blend sliders.
+    // It gets no rim light: seen at a low angle, its whole far part would count as outline.
     if (settings.showGround) {
       setUniform(program, "uModel", glm::mat4(1.0f));
+      setUniform(program, "uRimOn", 0);
       drawModel(program, ground, settings, views[i], nullptr);
     }
 

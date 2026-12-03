@@ -10,46 +10,79 @@
 
 // Toon styles
 // The values follow the order of the fields in ToonStylePreset, one group per line.
-// Soft toon is the same as the defaults in settings.h.
+// Soft toon is the same as the defaults in settings.h, and Classic toon keeps the band colors at
+// their default white, so both look as they did before the band colors were added. All three
+// put the rim light settings back to their defaults (rim off), so a style never turns it on by surprise.
 // The three-band first and second edges must stay at least 0.05 apart, like the sliders keep them,
 // because applyToonStyle copies them as they are.
+// White band color, which leaves the base color as it is
+static const glm::vec3 WHITE = glm::vec3(1.0f, 1.0f, 1.0f);
+
 const ToonStylePreset TOON_STYLE_PRESETS[TOON_STYLE_PRESET_COUNT] = {
   {
     "Soft toon", "Two bands, sky ambient, highlight over the bands (the defaults)",
     0,                                // rampChoice: two bands
     0.55f, 0.3f, 1.0f,                // two bands: edge, dark, lit
     0.55f, 0.70f, 0.25f, 0.6f, 1.0f,  // three bands: first edge, second edge, dark, middle, lit
+    WHITE, WHITE,                     // two-band colors: dark, lit
+    WHITE, WHITE, WHITE,              // three-band colors: dark, middle, lit
     0.5f,                             // shadowThreshold
     0.5f, 1.0f, false,                // highlight: threshold, strength, follows ramp
     TOON_AMBIENT_SKY,                 // toonAmbient
     glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
+    true,                             // ambientTakesBandColors
+    false, WHITE, 0.3f, 1.0f, true,   // rim: on, color, width, strength, lit side only
+    false,                            // rim uses normal maps
   },
   {
     "Classic toon", "Three bands, banded sky ambient, highlight dimmed by the bands",
     1,                                // rampChoice: three bands
     0.55f, 0.3f, 1.0f,                // two bands: edge, dark, lit
     0.55f, 0.70f, 0.25f, 0.6f, 1.0f,  // three bands: first edge, second edge, dark, middle, lit
+    WHITE, WHITE,                     // two-band colors: dark, lit
+    WHITE, WHITE, WHITE,              // three-band colors: dark, middle, lit
     0.5f,                             // shadowThreshold
     0.5f, 1.0f, true,                 // highlight: threshold, strength, follows ramp
     TOON_AMBIENT_SKY_BANDED,          // toonAmbient
     glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
+    true,                             // ambientTakesBandColors
+    false, WHITE, 0.3f, 1.0f, true,   // rim: on, color, width, strength, lit side only
+    false,                            // rim uses normal maps
+  },
+  {
+    "Cool to warm", "Three bands from a cool blue shadow to a warm lit side, sky ambient tinted too",
+    1,                                // rampChoice: three bands
+    0.55f, 0.3f, 1.0f,                // two bands: edge, dark, lit
+    0.55f, 0.70f, 0.35f, 0.7f, 1.0f,  // three bands: first edge, second edge, dark, middle, lit
+    WHITE, WHITE,                     // two-band colors: dark, lit
+    glm::vec3(0.47f, 0.55f, 0.84f),   // three-band dark color: cool blue
+    glm::vec3(0.88f, 0.84f, 0.90f),   // three-band middle color: between the two
+    glm::vec3(1.0f, 0.93f, 0.80f),    // three-band lit color: warm
+    0.5f,                             // shadowThreshold
+    0.5f, 1.0f, false,                // highlight: threshold, strength, follows ramp
+    TOON_AMBIENT_SKY,                 // toonAmbient
+    glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
+    true,                             // ambientTakesBandColors
+    false, WHITE, 0.3f, 1.0f, true,   // rim: on, color, width, strength, lit side only
+    false,                            // rim uses normal maps
   },
 };
 
 
 // Mixes
-// Weights in the order shadow, diffuse, specular, ambient, reflections; 0 is PBR and 1 is NPR.
+// Weights in the order shadow, diffuse, specular, ambient, reflections, rim; 0 is PBR and 1 is NPR.
+// The rim follows the toon side of each mix: full where the diffuse is toon, none where it is real.
 const MixPreset MIX_PRESETS[MIX_PRESET_COUNT] = {
   //  name, tip,
-  //  { shadow, diffuse, specular, ambient, reflections }, tone mapping
-  { "Toon shading, real shine", "Toon shadow, diffuse and ambient with real highlights and reflections",
-    { 1.0f, 1.0f, 0.0f, 1.0f, 0.0f }, 1.0f },
-  { "Real shading, toon highlight", "Physical light and reflections with a toon highlight",
-    { 0.0f, 0.0f, 1.0f, 0.0f, 0.0f }, 0.0f },
+  //  { shadow, diffuse, specular, ambient, reflections, rim }, tone mapping
+  { "Toon shading, real shine", "Toon shadow, diffuse, ambient and rim with real highlights and reflections",
+    { 1.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f }, 1.0f },
+  { "Real shading, toon highlight", "Physical light and reflections with a toon highlight, no rim",
+    { 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f }, 0.0f },
   { "Half and half", "Every term halfway between PBR and NPR (the defaults)",
-    { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f }, 0.5f },
+    { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f }, 0.5f },
   { "Toon light, real sky", "Toon light from the sun, physical fill and reflections from the sky",
-    { 1.0f, 1.0f, 1.0f, 0.0f, 0.0f }, 1.0f },
+    { 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f }, 1.0f },
 };
 
 
@@ -64,12 +97,24 @@ void applyToonStyle(Settings& settings, const ToonStylePreset& preset) {
   settings.threeBandDark = preset.threeBandDark;
   settings.threeBandMiddle = preset.threeBandMiddle;
   settings.threeBandLit = preset.threeBandLit;
+  settings.twoBandDarkColor = preset.twoBandDarkColor;
+  settings.twoBandLitColor = preset.twoBandLitColor;
+  settings.threeBandDarkColor = preset.threeBandDarkColor;
+  settings.threeBandMiddleColor = preset.threeBandMiddleColor;
+  settings.threeBandLitColor = preset.threeBandLitColor;
   settings.shadowThreshold = preset.shadowThreshold;
   settings.highlightThreshold = preset.highlightThreshold;
   settings.highlightStrength = preset.highlightStrength;
   settings.highlightFollowsRamp = preset.highlightFollowsRamp;
   settings.toonAmbient = preset.toonAmbient;
   settings.ambientColor = preset.ambientColor;
+  settings.ambientTakesBandColors = preset.ambientTakesBandColors;
+  settings.rimOn = preset.rimOn;
+  settings.rimColor = preset.rimColor;
+  settings.rimWidth = preset.rimWidth;
+  settings.rimStrength = preset.rimStrength;
+  settings.rimLitSideOnly = preset.rimLitSideOnly;
+  settings.rimUsesNormalMaps = preset.rimUsesNormalMaps;
 }
 
 
@@ -99,7 +144,7 @@ struct PresetField {
 
 // The settings a saved preset holds, with their names in the file
 // This list is the only place that names them: saving, loading and applying all go through it.
-// It covers the same 21 values as applyToonStyle and applyMix together. The weights are one array
+// It covers the same 34 values as applyToonStyle and applyMix together. The weights are one array
 // in Settings, so they get their own names here.
 static std::vector<PresetField> presetFields(Settings& s) {
   return {
@@ -113,6 +158,11 @@ static std::vector<PresetField> presetFields(Settings& s) {
     { "threeBandDark", &s.threeBandDark, nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "threeBandMiddle", &s.threeBandMiddle, nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "threeBandLit", &s.threeBandLit, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "twoBandDarkColor", nullptr, nullptr, nullptr, &s.twoBandDarkColor, 0.0f, 1.0f },
+    { "twoBandLitColor", nullptr, nullptr, nullptr, &s.twoBandLitColor, 0.0f, 1.0f },
+    { "threeBandDarkColor", nullptr, nullptr, nullptr, &s.threeBandDarkColor, 0.0f, 1.0f },
+    { "threeBandMiddleColor", nullptr, nullptr, nullptr, &s.threeBandMiddleColor, 0.0f, 1.0f },
+    { "threeBandLitColor", nullptr, nullptr, nullptr, &s.threeBandLitColor, 0.0f, 1.0f },
     { "shadowThreshold", &s.shadowThreshold, nullptr, nullptr, nullptr, 0.05f, 0.95f },
     { "highlightThreshold", &s.highlightThreshold, nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "highlightStrength", &s.highlightStrength, nullptr, nullptr, nullptr, 0.0f, 4.0f },
@@ -120,12 +170,20 @@ static std::vector<PresetField> presetFields(Settings& s) {
     { "toonAmbient", nullptr, &s.toonAmbient, nullptr, nullptr, (float)TOON_AMBIENT_FLAT,
       (float)TOON_AMBIENT_SKY_BANDED },
     { "ambientColor", nullptr, nullptr, nullptr, &s.ambientColor, 0.0f, 1.0f },
+    { "ambientTakesBandColors", nullptr, nullptr, &s.ambientTakesBandColors, nullptr, 0.0f, 1.0f },
+    { "rimOn", nullptr, nullptr, &s.rimOn, nullptr, 0.0f, 1.0f },
+    { "rimColor", nullptr, nullptr, nullptr, &s.rimColor, 0.0f, 1.0f },
+    { "rimWidth", &s.rimWidth, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "rimStrength", &s.rimStrength, nullptr, nullptr, nullptr, 0.0f, 2.0f },
+    { "rimLitSideOnly", nullptr, nullptr, &s.rimLitSideOnly, nullptr, 0.0f, 1.0f },
+    { "rimUsesNormalMaps", nullptr, nullptr, &s.rimUsesNormalMaps, nullptr, 0.0f, 1.0f },
     // Blend sliders, what a mix sets
     { "shadowWeight", &s.weights[0], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "diffuseWeight", &s.weights[1], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "specularWeight", &s.weights[2], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "ambientWeight", &s.weights[3], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "reflectionsWeight", &s.weights[4], nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "rimWeight", &s.weights[5], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "toneMappingWeight", &s.toneMappingWeight, nullptr, nullptr, nullptr, 0.0f, 1.0f },
   };
 }
@@ -203,7 +261,7 @@ static bool readField(std::istringstream& line, const PresetField& field) {
 }
 
 
-// A name has 1 to SAVED_PRESET_NAME_MAX characters and no "##"
+// A name has 1 to SAVED_PRESET_NAME_MAX bytes and no "##" (a UTF-8 letter can take up to 4 bytes)
 // ImGui hides everything after "##" in a button, so such a name would show wrong.
 bool validPresetName(const std::string& name) {
   return !name.empty() && (int)name.size() <= SAVED_PRESET_NAME_MAX &&
@@ -213,7 +271,9 @@ bool validPresetName(const std::string& name) {
 
 // The file has one line "preset <name>" for each preset, then one line per setting with its
 // name from presetFields and its value, for example "twoBandEdge 0.55" or "ambientColor 0.2 0.2 0.2".
-// Empty lines and lines starting with # are skipped. A setting that is missing keeps its default.
+// Empty lines and lines starting with # are skipped. A setting that is missing keeps its default,
+// so a file saved before a setting existed (the band colors or the rim light, for example) still
+// loads.
 // A line that can not be read is skipped and counted. An unknown name ends the current preset, so
 // a mistyped "preset" line can not let the next settings change the preset before it.
 std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& message) {
@@ -360,7 +420,7 @@ bool writeSavedPresets(const std::string& path, const std::vector<SavedPreset>& 
 }
 
 
-// A saved preset made from the current settings: the 21 values of the list, the rest at defaults
+// A saved preset made from the current settings: the 34 values of the list, the rest at defaults
 SavedPreset makeSavedPreset(const std::string& name, const Settings& settings) {
   SavedPreset preset = { name, Settings() };
   // presetFields needs a Settings it can point into, so it gets a copy
