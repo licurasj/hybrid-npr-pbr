@@ -30,9 +30,11 @@ const int METHOD_PREFILTERED = 1;
 
 // Entries of the toon ambient menu
 // shaders/npr_terms.glsl has the same numbers (TOON_AMBIENT_FLAT and the others); change both together.
+// Off came last, so the numbers in older saved presets files keep their meaning.
 const int TOON_AMBIENT_FLAT = 0;
 const int TOON_AMBIENT_SKY = 1;
 const int TOON_AMBIENT_SKY_BANDED = 2;
+const int TOON_AMBIENT_OFF = 3;
 
 // Entries of the toon reflections menu
 // shaders/npr_terms.glsl has the same numbers (TOON_REFLECTIONS_OFF and the others); change both together.
@@ -44,6 +46,11 @@ const int TOON_REFLECTIONS_STEPPED = 2;
 // reflection takes over (0 keeps the toon shading, 1 shows only the reflection)
 // Picked by eye; 0.75 makes gold read as gold in the sun and still shows the light side.
 const float DEFAULT_REFLECTION_SHARE = 0.75f;
+
+// Starting value of the Natural blend Softness: the extra half width of the toon edges at Hybrid
+// weight 0, in each edge's own units (it shrinks to 0 at weight 1)
+// Picked by eye; 0.25 keeps the toon shapes visible at weight 0.5, 0.5 hides most bands there.
+const float DEFAULT_NATURAL_SOFTNESS = 0.25f;
 
 // Entries of the shadow map size menu, the side of the square depth image in texels
 const int SHADOW_MAP_SIZE_COUNT = 3;
@@ -166,9 +173,16 @@ struct Settings {
   glm::vec3 threeBandDarkColor = glm::vec3(1.0f, 1.0f, 1.0f);
   glm::vec3 threeBandMiddleColor = glm::vec3(1.0f, 1.0f, 1.0f);
   glm::vec3 threeBandLitColor = glm::vec3(1.0f, 1.0f, 1.0f);
+  // Whether the band colors are used; off, the bands are white (the colors above are kept)
+  bool bandColorsOn = true;
+  // Whether the toon side has cast shadows; off, every point counts as lit on the toon side
+  // (the bands still turn dark where the surface faces away from the light)
+  bool toonShadowOn = true;
   // Shadow visibility where the toon shadow edge sits: a point counts as in shadow when less
   // than this part of the 9 shadow map reads see the light
   float shadowThreshold = 0.5f;
+  // Whether the toon highlight is drawn at all
+  bool highlightOn = true;
   // Where the edge of the toon highlight sits: 0.5 puts it where the GGX shape of the highlight
   // has fallen to half its peak, a higher value makes the spot smaller
   float highlightThreshold = 0.5f;
@@ -177,7 +191,7 @@ struct Settings {
   // Whether the toon highlight is dimmed by the ramp band it falls in
   bool highlightFollowsRamp = false;
   // Where the toon ambient light comes from, see TOON_AMBIENT_FLAT and the others above:
-  // a flat color, the sky's fill light, or the sky's fill light put into the ramp bands
+  // a flat color, the sky's fill light, the sky's fill light put into the ramp bands, or none
   int toonAmbient = TOON_AMBIENT_SKY;
   // Flat ambient color, used only when the toon ambient is Flat
   glm::vec3 ambientColor = glm::vec3(0.2f, 0.2f, 0.2f);
@@ -217,9 +231,15 @@ struct Settings {
   // When the NPR view uses tone mapping too, both ends are the same.
   float toneMappingWeight = 0.5f;
 
-  // Natural blend: instead of mixing the PBR and the NPR picture of a term, the Hybrid view turns
-  // one into the other (for now only the toon reflections; with this off they are mixed)
-  bool naturalBlend = false;
+  // Natural blend, on or off for each blend slider, in the same order as weights
+  // When on, the term's toon edges go from soft to sharp as its slider moves toward NPR (the PBR
+  // and NPR versions are still mixed); for Rim the rim's reach grows too, and for Reflections the
+  // toon reflections morph. Off, the term is mixed as usual.
+  bool naturalBlend[WEIGHT_COUNT] = { false, false, false, false, false, false };
+  // Extra half width of each term's toon edges at weight 0 with Natural blend, 0 to 0.5
+  float naturalSoftness[WEIGHT_COUNT] = { DEFAULT_NATURAL_SOFTNESS, DEFAULT_NATURAL_SOFTNESS,
+                                          DEFAULT_NATURAL_SOFTNESS, DEFAULT_NATURAL_SOFTNESS,
+                                          DEFAULT_NATURAL_SOFTNESS, DEFAULT_NATURAL_SOFTNESS };
 
   // Blend sliders of each material, one list per model file, found by the file's path
   // They are kept while the program runs, so switching back to a model brings its values back.

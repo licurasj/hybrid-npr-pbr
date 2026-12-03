@@ -13,7 +13,7 @@
 // it twice or after a restart gives the same values for that row.
 
 // One toon style: every setting of the NPR shading section except the toon reflections, which
-// stay as they are
+// stay as they are (Toon normal maps and NPR uses tone mapping, in other sections, stay too)
 struct ToonStylePreset {
   const char* name;
   const char* tip;
@@ -35,7 +35,12 @@ struct ToonStylePreset {
   glm::vec3 threeBandDarkColor;
   glm::vec3 threeBandMiddleColor;
   glm::vec3 threeBandLitColor;
+  bool bandColorsOn;
+  // Shadow: toon shadow on, threshold
+  bool toonShadowOn;
   float shadowThreshold;
+  // Highlight: on, threshold, strength, follows ramp
+  bool highlightOn;
   float highlightThreshold;
   float highlightStrength;
   bool highlightFollowsRamp;
@@ -75,7 +80,8 @@ void applyMix(Settings& settings, const MixPreset& preset);
 
 // Saved presets, made with the Save current button and kept in a text file
 // A saved preset holds both rows at once: every NPR shading setting (the toon reflections
-// too), the six blend sliders, the Tone mapping slider and the Natural blend tick.
+// too), the six blend sliders, the Tone mapping slider, the six Natural blend ticks and their
+// Softness values, Toon normal maps and NPR uses tone mapping.
 // Only those settings of values are used; the rest of it stays at the defaults.
 struct SavedPreset {
   std::string name;

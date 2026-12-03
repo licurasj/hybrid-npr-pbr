@@ -68,13 +68,16 @@ static void setMethodUniforms(GLuint program, const EnvironmentMap& environment,
 
 
 // Uniforms of the toon ambient and the toon reflections, only the hybrid program has them
-// Natural blend goes here too, as for now it changes only the toon reflections.
+// Natural blend and its Softness go here too, one of each for every blend slider.
 // From sky reads the irradiance map, From sky, banded the sky's 9 fill light numbers. When the
 // map is missing because its shader did not load, the flat color is used for both, to keep it
-// simple.
+// simple. Off needs no map, so it stays Off.
 static void setToonEnvironmentUniforms(GLuint program, const EnvironmentMap& environment,
                                        GLuint brdfLookupTable, const Settings& settings) {
-  int toonAmbient = (environment.irradiance != 0) ? settings.toonAmbient : TOON_AMBIENT_FLAT;
+  int toonAmbient = settings.toonAmbient;
+  if (environment.irradiance == 0 && toonAmbient != TOON_AMBIENT_OFF) {
+    toonAmbient = TOON_AMBIENT_FLAT;
+  }
   setUniform(program, "uToonAmbient", toonAmbient);
   // The ambient color is picked by eye, so it is turned into a linear value like the base color
   setUniform(program, "uAmbientColor", srgbToLinear(settings.ambientColor));
@@ -90,7 +93,13 @@ static void setToonEnvironmentUniforms(GLuint program, const EnvironmentMap& env
   // Edges reflect more reads the BRDF lookup table, so it is off when the table is missing
   bool reflectionEdges = settings.reflectionEdges && brdfLookupTable != 0;
   setUniform(program, "uReflectionEdges", reflectionEdges ? 1 : 0);
-  setUniform(program, "uNaturalBlend", settings.naturalBlend ? 1 : 0);
+  // The six ticks go in as one array of 0 and 1, the six Softness values as one array of floats
+  int naturalBlend[WEIGHT_COUNT];
+  for (int i = 0; i < WEIGHT_COUNT; i++) {
+    naturalBlend[i] = settings.naturalBlend[i] ? 1 : 0;
+  }
+  glUniform1iv(glGetUniformLocation(program, "uNaturalBlend"), WEIGHT_COUNT, naturalBlend);
+  glUniform1fv(glGetUniformLocation(program, "uNaturalSoftness"), WEIGHT_COUNT, settings.naturalSoftness);
 }
 
 
@@ -106,7 +115,9 @@ static void setSharedUniforms(GLuint program, const Model& model, const Camera& 
   setUniform(program, "uHighlightThreshold", settings.highlightThreshold);
   setUniform(program, "uHighlightStrength", settings.highlightStrength);
   setUniform(program, "uHighlightFollowsRamp", settings.highlightFollowsRamp ? 1 : 0);
+  setUniform(program, "uHighlightOn", settings.highlightOn ? 1 : 0);
   setUniform(program, "uShadowThreshold", settings.shadowThreshold);
+  setUniform(program, "uToonShadowOn", settings.toonShadowOn ? 1 : 0);
   // Rim light; its color is picked by eye, so it is turned into a linear value
   // Whether it is on is set before each draw, because the ground never gets it.
   setUniform(program, "uRimColor", srgbToLinear(settings.rimColor));
@@ -135,6 +146,13 @@ static void setSharedUniforms(GLuint program, const Model& model, const Camera& 
     setUniform(program, "uDarkBandColor", srgbToLinear(settings.threeBandDarkColor));
     setUniform(program, "uMiddleBandColor", srgbToLinear(settings.threeBandMiddleColor));
     setUniform(program, "uLitBandColor", srgbToLinear(settings.threeBandLitColor));
+  }
+  // With Band colors off every band is white, which leaves the base color as it is. The colors
+  // stay in the settings, so ticking it again brings them back.
+  if (!settings.bandColorsOn) {
+    setUniform(program, "uDarkBandColor", glm::vec3(1.0f));
+    setUniform(program, "uMiddleBandColor", glm::vec3(1.0f));
+    setUniform(program, "uLitBandColor", glm::vec3(1.0f));
   }
 
   // Each texture in the shader reads from its own texture unit

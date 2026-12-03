@@ -117,20 +117,21 @@ with OpenGL 4.1" means the driver does not offer OpenGL 4.1; updating it usually
 The control panel on the right shows the frame rate and OpenGL version, then from the top: the
 view mode and debug view, the Blend section with its Presets (the preset buttons and your saved
 presets, see Presets below), the blend sliders (Shadow, Diffuse, Specular, Ambient, Reflections,
-Rim, Tone mapping) and, for a model file, its Materials (see Blend per material below), the model, a Reset camera button,
+Rim, Tone mapping), the Natural blend button and, for a model file, its Materials (see Blend per material below), the model, a Reset camera button,
 the light direction and intensity, the shadows (see Shadows below), the environment (see Environment lighting
 below), exposure and the tone curve with two
 ticks (see Tone mapping below), the base color, metallic and roughness, and the NPR shading settings
 (see below). Controls marked "(PBR)", the environment Method and Metallic, are mainly for the PBR
-side: Method only changes PBR (and with Simple, Natural blend mixes as usual), and Metallic also
+side: Method only changes PBR (and with Simple, Natural blend mixes the reflections as usual), and Metallic also
 tints the NPR highlight. A blend slider at 0 uses
 the physical version of that term and at 1 the stylized version; values in between mix the two. The
 small PBR and NPR labels above the sliders mark these two ends, and hovering a slider says the same.
 Each slider has a small number box next to it where you can type a value and press Enter.
 A control that would change nothing right now is greyed out but keeps its value: for example the
 shadow settings while Shadows on is off, the rim settings while Rim on is off, Reflection share,
-Edges reflect more and Natural blend while Look is Off under NPR shading > Reflections (Natural blend also with the
-Simple method), and Normal strength while both normal map ticks are off.
+Edges reflect more while Look is Off under NPR shading > Reflections, Normal strength while both
+normal map ticks are off, and the NPR shading parts whose on/off switch is off (see NPR shading
+below).
 A control that differs from its default shows a small round arrow after its label; clicking it
 puts the default back, and so does double-clicking a slider bar. While anything in a section has
 changed, an arrow at the right end of its header resets that whole section, and a Reset all
@@ -141,19 +142,48 @@ The PBR diffuse and specular are real Cook-Torrance shading, and the NPR diffuse
 the ramp shading and toon highlight described below. The PBR ambient and reflections come from
 the environment, and so does the NPR ambient by default (see NPR shading below). The NPR side has
 reflections only for metals and only when Toon reflections is turned on (see NPR shading below);
-while it is Off, moving the Reflections slider toward NPR fades them out. With the Natural blend
-tick under the blend sliders (default off, usable while Toon reflections is on), the Reflections
-slider turns the PBR reflection into the toon one, with the blur, steps and color moving together,
-instead of mixing two pictures; it needs the Prefiltered method. The rim light (see NPR shading below)
-is the other way round: the PBR side has none, so the Rim slider fades it in toward NPR. The Rim slider is greyed out while the rim is off, and so are the rim settings in NPR shading.
-The Shadow slider mixes the soft PBR shadow edge with the hard NPR one. Only the edge changes: the
-inside of a shadow stays dark and the outside stays lit, so the difference is a pixel or two wide
-and easiest to see in the Shadow visibility debug view.
+while it is Off, moving the Reflections slider toward NPR fades them out. In the same way, when you
+switch the NPR highlight or the NPR ambient off (see NPR shading below), the Specular or Ambient
+slider still works: NPR then has none of that term, so toward NPR it fades out. The rim light (see
+NPR shading below) is the other way round: the PBR side has none, so the Rim slider fades it in
+toward NPR. The Rim slider is greyed out while the rim is off, and so are the rim settings in NPR
+shading. The Shadow slider mixes the soft PBR shadow with the NPR one. With Toon shadow on (under
+NPR shading > Shadow), only the cast shadow's edge changes, from soft to hard: the inside of a
+shadow stays dark and the outside stays lit, so the difference is a pixel or two wide and easiest
+to see in the Shadow visibility debug view. With Toon shadow off, NPR has no cast shadows, so
+toward NPR the whole cast shadow fades out.
+
+**Natural blend** changes how a slider gets from PBR to NPR. The Natural blend button above the
+blend sliders shows or hides a small tick at the left end of each of the six blend rows; the ticks
+are hidden when the viewer starts, the button says how many are on (for example "Natural blend
+(2 on)"), and they keep working while hidden. With a slider's tick on, each toon edge of that term
+goes from soft to sharp as the slider moves toward NPR, and the rim's reach grows; the PBR and NPR
+versions are still mixed, only with softer toon edges on the way. The edges are the toon shadow
+edge (Shadow), the band edges (Diffuse), the highlight edge and, with Follows ramp bands, its band
+look-up (Specular), the bands of From sky, banded and the band-color tint (Ambient), and the rim
+edge (Rim), whose reach grows from nothing to its full Width as the Rim slider goes to 1. The
+Reflections tick works separately: a metal's realistic reflection morphs into the toon one (the
+blur, steps and color move together), but only as far as Reflection share sets; the rest stays the
+ordinary mix of the two. That needs the Prefiltered method and Look not Off. The **All** tick next to the button ticks all six, or unticks them when
+all six were on. A ticked row shows its own, smaller **Softness** slider just under it (0 to 0.5, default
+0.25), which sets how soft that term's edges are at weight 0: the extra softness is Softness x
+(1 - weight), so 0 keeps the usual edges and 0.5 hides most bands until about 0.75. All ticks start
+off. Both ends of each slider stay exactly PBR and NPR, Tone mapping mixes as before, and a
+material with its own blend sliders uses the same ticks with its own weights. The Shadow tick is
+greyed out with the Shadow slider while shadows are off, and the Rim tick with the Rim slider while
+the rim is off.
 The window opens maximized.
 
-Every section of the panel, and every part inside one (such as Presets, Normal maps and
-Materials in the Blend section), starts closed when the viewer starts; click its header to open it. It then stays
-open or closed the way you left it while the viewer runs, also when you switch models.
+Every section of the panel starts closed when the viewer starts; click its header to open it.
+Inside a section, each part (such as Presets, Normal maps and Materials in the Blend section, or
+Ramp and Highlight in NPR shading) has its own heading in a slightly darker, lower box with a fold
+arrow, and a part inside a part is moved in one step. In the Blend section the parts start closed.
+In NPR shading the main switch of a part stays just under its heading, so you can flip it even while
+the part is folded, and the finer settings fold away below it. Band colors on sits inside the Ramp
+part: it shows while Ramp is open, also when Band colors is folded. Ramp, Shadow, Highlight, Reflections
+and Ambient start open; Rim light starts closed, and so do Band edges, Band brightness and Band
+colors inside Ramp. Every part stays open or closed the way you left it while the viewer runs,
+also when you switch models.
 
 ### Presets
 
@@ -161,8 +191,9 @@ There are two rows of preset buttons. The **Toon style** row at the top of the N
 and nothing else: "Soft toon" is the default look (two bands, fill light from the sky),
 "Classic toon" uses three bands, the sky's fill light in bands and a highlight dimmed by the band
 it falls in, and "Cool to warm" uses three bands colored from a cool blue shadow to a warm lit
-side. All three put the rim light settings back to their defaults (rim off) and leave Toon
-reflections and Natural blend as they are. The **Mix** row in the Presets part at the top of the Blend section sets the blend sliders and nothing else: "Toon shading, real shine",
+side. All three put the rim light settings back to their defaults (rim off), turn Band colors,
+Toon shadow and Highlight on, and leave Toon reflections, the Natural blend ticks and their Softness, Toon normal maps
+and NPR uses tone mapping as they are. The **Mix** row in the Presets part at the top of the Blend section sets the blend sliders and nothing else: "Toon shading, real shine",
 "Real shading, toon highlight", "Half and half" (the default) and "Toon light, real sky" (toon light from the sun, physical
 fill and reflections from the sky). The Rim slider goes with the toon diffuse: 1 in the two toon
 mixes, 0 in "Real shading, toon highlight" and 0.5 in "Half and half". Any
@@ -172,13 +203,16 @@ wrap onto more lines when the panel is narrow.
 
 Under the Mix row you can keep your own looks. Type a name (up to 32 bytes: 32 English letters, fewer in scripts such as Chinese, where a letter takes 3) in the box and
 click **Save current** (or press Enter): this saves the NPR shading settings and the blend sliders
-(with the Natural blend tick) together under that name, and saving with a name that already exists replaces it. Saved presets
+(with the six Natural blend ticks and their Softness values, Toon normal maps and NPR uses tone mapping) together under that name, and saving with a name that already exists replaces it. Saved presets
 show as buttons under "Saved"; clicking one sets what both rows set at once, and right-clicking it gives a
 Delete item. They are kept in `saved-presets.txt` in the project folder (next to `shaders/`), which
 the viewer reads when it starts and writes again in full on every save and delete. It is plain
 text, one `preset <name>` line followed by one `setting value` line per setting (the tick box is
 `true` or `false`), so you can also edit it by hand. A setting that is left out keeps its default,
-numbers are pulled into the range of their slider, and lines the viewer can not read are skipped
+numbers are pulled into the range of their slider (a file saved before the on/off switches existed
+loads with all of them on; that also turns Toon normal maps and NPR uses tone mapping on, as such a
+file did not save them either. A file from before Natural blend had a tick per slider loads with
+all six ticks off and Softness 0.25, as its single tick is no longer read), and lines the viewer can not read are skipped
 with a note in the panel. Because the whole file is rewritten, comments and skipped lines you added
 by hand are gone after the next save or delete. The file is not part of the repository.
 
@@ -289,7 +323,7 @@ roughness come from the file.
 ### NPR shading
 
 The NPR side shades with a ramp: the light falls into flat bands. The Ramp menu under "NPR
-shading" picks two bands or three bands, and the sliders below it, under "Band edges" and "Band
+shading" picks two bands or three bands, and the sliders in the folds below it, "Band edges" and "Band
 brightness", belong to the picked ramp (each ramp keeps its own values):
 
 | Slider | Two bands | Three bands | Range |
@@ -303,12 +337,15 @@ brightness", belong to the picked ramp (each ramp keeps its own values):
 An edge is the brightness position where one band turns into the next: 0.5 is where the light
 stops reaching, and higher moves the edge toward the light. The band numbers multiply the base
 color (1 is as bright as the PBR diffuse facing the light). The two three-band edges stay at
-least 0.05 apart: moving one of them pushes the other along. Shadow: Threshold (default 0.5,
+least 0.05 apart: moving one of them pushes the other along. Shadow: the "Toon shadow" tick
+(default on) gives the NPR side its cast shadows; off, the NPR side has none (the bands still turn
+dark where the surface faces away from the light) while the PBR side keeps them. Threshold (default 0.5,
 0.05 to 0.95) sets how much of the light a point must see to count as lit; higher makes cast
-shadows reach further into their soft edge. Band edges and the shadow edge are softened over about
+shadows reach further into their soft edge. It is greyed out while Toon shadow is off. Band edges and the shadow edge are softened over about
 a pixel. The toon highlight is a flat spot whose size follows
 roughness through the same GGX shape the PBR highlight uses: small on smooth surfaces, large and
-dimmer on rough ones. Metals color it with their base color. Threshold moves its edge (higher makes the spot
+dimmer on rough ones. "Highlight on" (default on) turns it off and on; while it is off, the
+highlight settings below it are greyed out and keep their values. Metals color it with their base color. Threshold moves its edge (higher makes the spot
 smaller; 0.5 puts the edge where the GGX shape has fallen to half its peak, 0 covers the whole lit
 side and 1 turns the highlight off) and Strength sets how bright it is (1 is as
 bright as a white surface facing the light). With "Follows ramp bands" ticked, a large highlight
@@ -321,9 +358,12 @@ the base color like the band brightness does, so shadows can turn warm (rosy ski
 instead of only darker. The cast shadow falls in the dark band, so it takes the dark band's color
 and joins the dark side without a seam. "Ambient takes band colors" (under Ambient, default on)
 tints the NPR ambient with the same colors, so the fill light does not wash a colored shadow back
-to gray; off, the fill stays untinted.
+to gray; off, the fill stays untinted. The "Band colors on" tick (default on, shown even while the
+fold is closed) switches all band colors off at once: the bands are then white, the colors you
+picked are kept for when you tick it again, and the color boxes and "Ambient takes band colors" are
+greyed out.
 
-The rim light, under "Rim light", is a bright edge along the outline where the surface turns
+The rim light, under "Rim light" (a part that starts folded, with Rim on shown above the fold), is a bright edge along the outline where the surface turns
 away from the camera, like a light from behind. It is added on top in its own color (not
 multiplied with the base color) and moves with the camera. The ground never gets it.
 
@@ -355,7 +395,7 @@ The reflection is never sharper than a fixed blur, so mirror metals show calm sh
 flickering clouds, and it ignores normal maps so the step borders stay clean. Rough metals get
 broader shapes.
 
-The NPR ambient (the soft fill light) has three choices in the Source menu under "Ambient":
+The NPR ambient (the soft fill light) has four choices in the Source menu under "Ambient":
 
 - **Flat**: the Ambient color (default a dark gray, 0.2) times the base color, the same everywhere.
   The Environment section does not change it. The color picker is usable only with this choice.
@@ -370,6 +410,7 @@ The NPR ambient (the soft fill light) has three choices in the Source menu under
   sky's fill light comes from a 9-number fit of the sky (spherical harmonics, worked out when the
   environment image loads), because it is perfectly smooth and so the band edges follow clean
   curves.
+- **Off**: no NPR ambient at all. The Ambient color and "Ambient takes band colors" are greyed out.
 
 Each texture uses the UV set (first or second) and the wrap and filter settings the file gives it.
 Texture transforms (the glTF KHR_texture_transform extension) are not applied yet; the console

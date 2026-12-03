@@ -1950,7 +1950,7 @@ makes the Reflections slider turn one reflection into the other instead of mixin
    read once instead, and everything that differs moves with the weight `w`: the blur level, the normal
    (realistic to plain), the color factor (metallic times the realistic Fresnel with occlusion, to
    the share times base), and the brightness (the sky's own to the steps). The step edges get an extra soft half
-   width of `0.25 * (1 - w)`, wide at low weight and back to a pixel at 1 (`naturalSoftness`). The
+   width of `Softness * (1 - w)` (Softness 0.25 by default), wide at low weight and back to a pixel at 1 (`naturalSoftness`). The
    color factor ends at the share times base, so the morph lands on the same picture. The morph
    counts as much as the share (`mix(plain mix, morph, share)`), and a share of 0 skips it, so then
    the picture is exactly Look Off. Halfway between two opposite normals (an odd normal map) the
@@ -1960,17 +1960,17 @@ makes the Reflections slider turn one reflection into the other instead of mixin
    non-metal part has no toon reflection, so it keeps the plain fade (a second map read), and a
    pixel with no metal at all gets exactly the plain mix. It is used only between the ends, so 0
    and 1 give exactly PBR and NPR. It needs the Prefiltered method; with Simple the slider mixes as
-   before. For now the tick changes only the reflections, so it is greyed out while they are Off
-   or under Simple;
-   the softness is a fixed 0.25 that other terms can reuse later.
+   before. Natural blend now has a tick for every blend slider, each with its own Softness (see
+   "Toon switches, panel folds and Natural blend" below); with the Reflections tick on and its
+   Softness at the default 0.25 the reflections look exactly as here.
 5. **Panel and presets.** A "Reflections" part after Highlight in NPR shading: Look (Off) always
    shows under its heading, and Reflection share (0.75) and Edges reflect more (off), both greyed
    out while Off, sit in a fold below it that starts open (`subPart` takes a `startOpen` flag), with
    reset arrows, the section arrow and Reset all. The starting share is one constant,
    `DEFAULT_REFLECTION_SHARE` in `settings.h`. Natural blend (off) sits under the blend sliders. The
    toon styles and the Mix presets leave all four alone. Saved presets keep them
-   (`toonReflections`, `reflectionShare`, `reflectionEdges`, `naturalBlend`); an older file without
-   them loads with Off and the defaults. When the prefiltered map is missing, the
+   (`toonReflections`, `reflectionShare`, `reflectionEdges`, and Natural blend, which later became
+   one tick per slider, see below); an older file without them loads with Off and the defaults. When the prefiltered map is missing, the
    renderer sends Off.
 
 **Choices and why** (for the slides):
@@ -2005,6 +2005,143 @@ makes the Reflections slider turn one reflection into the other instead of mixin
 - **Natural blend.** Our own idea; the soft-to-sharp edge is like the "feather" or border-blur
   slider of common toon shaders, tied to the blend weight. It costs two or three extra map reads
   per pixel while the tick is on and the slider is between the ends.
+
+---
+
+## Toon switches, panel folds and Natural blend (Both)
+
+**What gets done.** On/off switches for the parts of the toon look, so each one can be shown or
+hidden with one click while its settings are kept: Highlight on, Toon shadow, Band colors on, and
+an Off choice at the end of the Ambient Source menu. Saved presets also keep Toon normal maps and NPR
+uses tone mapping. Every part inside a panel section becomes a fold with its own heading box, and
+in NPR shading each part's main switch stays above its fold. Natural blend from Toon reflections
+grows into one tick per blend slider, each with its own Softness, shown by a "Natural blend"
+button under the sliders.
+
+**Files.** `shaders/npr_terms.glsl`, `shaders/hybrid_main.glsl`, `src/settings.h`,
+`src/renderer.cpp`, `src/presets.h`, `src/presets.cpp`, `src/ui.cpp`.
+
+**How.**
+
+1. **The switches** (all on by default, so the picture does not change until you use them):
+   - *Highlight on*: a uniform like Rim on; `specularStylized` returns 0 while it is off.
+   - *Toon shadow*: while it is off the toon shadow is 1 everywhere, so the toon side has no cast
+     shadows (the dark side still comes from the bands) and the PBR side keeps its shadows.
+     `blendedShadowAt`, which the band edges use for their width, does the same, so the band edges
+     stay as soft as before.
+   - *Band colors on*: nothing in the shader; while it is off the renderer sends white for the
+     band colors. White is already the "no color" value, and the colors you picked stay saved.
+   - *Ambient Off*: a fourth Source choice that gives no toon ambient. It is last in the menu, so
+     the numbers in older saved presets keep their meaning.
+
+   Each `if` sits after the lines that work out the edge widths (they need every pixel), and the
+   lines of the usual path are left as they are. That keeps the default picture exactly the same,
+   pixel for pixel: changing an existing line even slightly can change the rounding in a few pixels.
+
+2. **Grey-outs.** A switch that is off greys the settings it makes useless (Highlight: Threshold,
+   Strength, Follows ramp bands; Toon shadow: Threshold; Band colors: the color boxes and Ambient
+   takes band colors; Ambient Off: Ambient color and Ambient takes band colors). The blend sliders
+   stay usable, since they still fade the PBR term; their tooltips say that toward NPR the term
+   fades out.
+
+3. **Presets.** The saved presets file gets five new lines (`highlightOn`, `toonShadowOn`,
+   `bandColorsOn`, `toonNormalMaps`, `toonUsesToneMapping`). A file saved before has none of them,
+   so they keep their default (on). The three toon styles turn the three NPR switches on and leave
+   Toon normal maps and NPR uses tone mapping alone; the mixes do not touch any switch.
+
+4. **Folds.** `subPart` in `ui.cpp` draws each part heading as an ImGui tree node with a frame
+   (`ImGuiTreeNodeFlags_Framed`), a gray a little darker than the section headers and a smaller
+   frame padding, so the box is about as high as a line of text. A part inside a part (the band
+   parts in Ramp, the Presets inside Materials) is moved in one step with `ImGui::Indent`. The
+   main switch of a part is drawn after its heading but before the `if` on its open state, like
+   the Look menu of Reflections, so it shows even while the part is folded. ImGui keeps the open
+   state while the program runs (it is not written to `imgui.ini`).
+
+   | Part (NPR shading) | At start | Always shown |
+   |---|---|---|
+   | Ramp | open | Ramp menu |
+   | Band edges, Band brightness, Band colors (inside Ramp) | closed | Band colors on (under Band colors) |
+   | Shadow | open | Toon shadow |
+   | Highlight | open | Highlight on |
+   | Reflections | open | Look |
+   | Rim light | closed | Rim on |
+   | Ambient | open | Source |
+
+   In the Blend section, Presets, Normal maps and Materials start closed as before.
+
+5. **Natural blend for every term.** A plain mix of a sharp toon edge and a smooth PBR term shows
+   a faint hard edge at half strength, like a second picture laid on top. With Natural blend on for
+   a slider, each toon edge of that term goes from soft to sharp as the slider moves toward NPR,
+   and the rim's reach grows; the PBR and NPR versions are still mixed. The edge gets an extra half
+   width `soft = S x (1 - w)` (`naturalSoftness(term, w)` in `npr_terms.glsl`), where `S` is that
+   slider's Softness (0 to 0.5, default 0.25, `DEFAULT_NATURAL_SOFTNESS`) and `w` is its weight.
+   The edge takes `max(usual width, soft)`, and the term is still `mix(PBR, NPR, w)`. So at low
+   weight the toon shape is soft and faint, and it sharpens into the usual crisp edge as the slider
+   reaches 1, with no hard half-strength line on the way. The reflections morph separately (step 4
+   of Toon reflections). Per term:
+   - *Shadow*: the toon shadow edge (`shadowWidth`), widened before its cap at
+     `min(threshold, 1 - threshold)`, so near the ends of the Threshold slider it barely softens.
+     The band edges inside cast shadows use the same width, so they stay in step.
+   - *Diffuse*: both band edge widths in `bandSteps`.
+   - *Specular*: the highlight edge in its sliding window, so a soft glow grows into the toon spot;
+     with Follows ramp bands the band look-up softens the same way.
+   - *Ambient*: only the edges it has, From sky, banded and the band-color tint (`bandSteps` with
+     the Ambient weight). Flat and From sky have no edge, so they mix as before.
+   - *Reflections*: the morph from Toon reflections, with this slider's Softness for its step
+     edges. It needs the Prefiltered method and Look not Off.
+   - *Rim*: the edge softens and the rim also reaches in only `Width x w`, so it starts as a thin
+     soft sheen along the outline and widens into the full toon rim.
+   - *Tone mapping*: no tick; mixing two curves per pixel is already one smooth curve.
+
+   The six ticks and six Softness values are arrays in `Settings` like the weights
+   (`naturalBlend[6]`, `naturalSoftness[6]`), sent as the uniform arrays `uNaturalBlend` and
+   `uNaturalSoftness`; the shader finds each term's place with `TERM_SHADOW` to `TERM_RIM`. The
+   rim's growing reach runs only with the Rim tick on, and the morph only with the Reflections
+   tick on. The ends stay exact: at `w = 1` the extra width is 0, and at `w = 0` the mix takes only
+   the PBR term. With a tick off its `soft` is 0 and `max(width, 0)` is the width itself, so with
+   all ticks off the picture is the same as before, pixel for pixel. The ticks are model-wide; a
+   material with its own blend sliders uses them with its own weights, since those are the weights
+   the shader sees for its pixels.
+
+6. **Natural blend in the panel.** Above the blend sliders, a "Natural blend" button with an arrow shows
+   or hides the ticks (hidden at start; this is panel state only, a `static bool` in `ui.cpp` that
+   is not saved, and the ticks keep working while hidden). Its label counts the ticks that are on,
+   for example "Natural blend (2 on)". While shown, an "All" tick next to it ticks all six, or
+   unticks them when all six were on. Both sit above the rows, so the Softness rows that appear
+   below never push them down the panel. Each blend row gets a small tick at its left end
+   (`blendRow` in `ui.cpp`). A ticked row shows its own Softness slider just under it, in smaller
+   text (`ImGui::PushFont(nullptr, size)`) with a thinner bar and a small gap after it; its bar
+   starts and ends like the blend bars. So that the bars still line up, every row of
+   the block (Tone mapping too) starts one tick further right while the ticks are shown and ends
+   at the same place. The Shadow tick greys out with the Shadow slider (shadows off) and the Rim
+   tick with the Rim slider (rim off). Reset Blend and Reset all put all twelve values back. Saved
+   presets keep them as `shadowNatural` ... `rimNatural` and `shadowNaturalSoftness` ...
+   `rimNaturalSoftness`. An older file's single `naturalBlend` and `naturalSoftness` lines are
+   skipped quietly like other old names, so such a file loads with all six off and 0.25 (one saved
+   with the old tick on loses only its natural reflections, the one thing that tick changed). The
+   toon styles and the mixes leave them alone.
+
+**Choices and why** (for the slides):
+
+- **A switch instead of setting a value to zero.** Highlight off gives the same picture as Strength
+  0, and Band colors off the same as white colors, but a switch keeps your values and is one click
+  to compare with and without.
+- **Toon shadow off keeps the dark side.** The cast shadow goes, but the bands still turn dark
+  where the surface faces away from the light, so the shape still reads. A soft PBR shadow on the
+  toon side was the other idea; we kept the toon side free of physical shadows instead.
+- **Off at the end of the Ambient menu.** At the start it would read more naturally, but every
+  saved preset would then need its number moved.
+- **Soft edges tied to the weight.** Soft toon edges themselves are common: toon shaders such as
+  UTS2 and lilToon have "feather" sliders that blur the border between light and shadow (from
+  memory). Tying the softness to the blend weight, and letting the rim's reach grow with its
+  weight, is our own pick; side-by-side pictures showed it reads as one picture instead of two.
+  Cost: one `max` per edge and a multiply per term (with the tick off the `max` just keeps the
+  usual width).
+- **A tick per slider, hidden behind a button.** It lets us compare Natural blend term by term.
+  A Softness of 0 alone would not switch a term off, since the rim's reach and the reflection
+  morph would still run, so each term needs its own tick. The button keeps the Blend section as
+  short as before until you want the ticks. Softness 0.25 keeps the toon shapes visible at weight
+  0.5, while 0.5 hides most bands until about 0.75.
 
 ---
 

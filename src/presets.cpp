@@ -12,7 +12,8 @@
 // The values follow the order of the fields in ToonStylePreset, one group per line.
 // Soft toon is the same as the defaults in settings.h, and Classic toon keeps the band colors at
 // their default white, so both look as they did before the band colors were added. All three
-// put the rim light settings back to their defaults (rim off), so a style never turns it on by surprise.
+// put the rim light settings back to their defaults (rim off), so a style never turns it on by surprise,
+// and turn Band colors, Toon shadow and Highlight on, so a style always shows all of itself.
 // The three-band first and second edges must stay at least 0.05 apart, like the sliders keep them,
 // because applyToonStyle copies them as they are.
 // White band color, which leaves the base color as it is
@@ -26,8 +27,9 @@ const ToonStylePreset TOON_STYLE_PRESETS[TOON_STYLE_PRESET_COUNT] = {
     0.55f, 0.70f, 0.25f, 0.6f, 1.0f,  // three bands: first edge, second edge, dark, middle, lit
     WHITE, WHITE,                     // two-band colors: dark, lit
     WHITE, WHITE, WHITE,              // three-band colors: dark, middle, lit
-    0.5f,                             // shadowThreshold
-    0.5f, 1.0f, false,                // highlight: threshold, strength, follows ramp
+    true,                             // bandColorsOn
+    true, 0.5f,                       // shadow: toon shadow on, threshold
+    true, 0.5f, 1.0f, false,          // highlight: on, threshold, strength, follows ramp
     TOON_AMBIENT_SKY,                 // toonAmbient
     glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
     true,                             // ambientTakesBandColors
@@ -41,8 +43,9 @@ const ToonStylePreset TOON_STYLE_PRESETS[TOON_STYLE_PRESET_COUNT] = {
     0.55f, 0.70f, 0.25f, 0.6f, 1.0f,  // three bands: first edge, second edge, dark, middle, lit
     WHITE, WHITE,                     // two-band colors: dark, lit
     WHITE, WHITE, WHITE,              // three-band colors: dark, middle, lit
-    0.5f,                             // shadowThreshold
-    0.5f, 1.0f, true,                 // highlight: threshold, strength, follows ramp
+    true,                             // bandColorsOn
+    true, 0.5f,                       // shadow: toon shadow on, threshold
+    true, 0.5f, 1.0f, true,           // highlight: on, threshold, strength, follows ramp
     TOON_AMBIENT_SKY_BANDED,          // toonAmbient
     glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
     true,                             // ambientTakesBandColors
@@ -58,8 +61,9 @@ const ToonStylePreset TOON_STYLE_PRESETS[TOON_STYLE_PRESET_COUNT] = {
     glm::vec3(0.47f, 0.55f, 0.84f),   // three-band dark color: cool blue
     glm::vec3(0.88f, 0.84f, 0.90f),   // three-band middle color: between the two
     glm::vec3(1.0f, 0.93f, 0.80f),    // three-band lit color: warm
-    0.5f,                             // shadowThreshold
-    0.5f, 1.0f, false,                // highlight: threshold, strength, follows ramp
+    true,                             // bandColorsOn
+    true, 0.5f,                       // shadow: toon shadow on, threshold
+    true, 0.5f, 1.0f, false,          // highlight: on, threshold, strength, follows ramp
     TOON_AMBIENT_SKY,                 // toonAmbient
     glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
     true,                             // ambientTakesBandColors
@@ -102,7 +106,10 @@ void applyToonStyle(Settings& settings, const ToonStylePreset& preset) {
   settings.threeBandDarkColor = preset.threeBandDarkColor;
   settings.threeBandMiddleColor = preset.threeBandMiddleColor;
   settings.threeBandLitColor = preset.threeBandLitColor;
+  settings.bandColorsOn = preset.bandColorsOn;
+  settings.toonShadowOn = preset.toonShadowOn;
   settings.shadowThreshold = preset.shadowThreshold;
+  settings.highlightOn = preset.highlightOn;
   settings.highlightThreshold = preset.highlightThreshold;
   settings.highlightStrength = preset.highlightStrength;
   settings.highlightFollowsRamp = preset.highlightFollowsRamp;
@@ -144,15 +151,27 @@ struct PresetField {
 
 // Names an older version of the program wrote that it no longer reads
 // toonMetalMix was a menu for how a metal's toon reflection went with its toon shading, which the
-// Reflection share slider replaced.
-static const char* OLD_PRESET_KEYS[] = { "toonMetalMix" };
+// Reflection share slider replaced. naturalBlend and naturalSoftness were one Natural blend tick and
+// Softness for all terms, before each blend slider got its own.
+static const char* OLD_PRESET_KEYS[] = { "toonMetalMix", "naturalBlend", "naturalSoftness" };
+
+// Names of the Natural blend tick and Softness of each blend slider, in the order of weights
+static const char* NATURAL_BLEND_KEYS[WEIGHT_COUNT] = {
+  "shadowNatural", "diffuseNatural", "specularNatural", "ambientNatural", "reflectionsNatural", "rimNatural"
+};
+static const char* NATURAL_SOFTNESS_KEYS[WEIGHT_COUNT] = {
+  "shadowNaturalSoftness", "diffuseNaturalSoftness", "specularNaturalSoftness",
+  "ambientNaturalSoftness", "reflectionsNaturalSoftness", "rimNaturalSoftness"
+};
 
 // The settings a saved preset holds, with their names in the file
 // This list is the only place that names them: saving, loading and applying all go through it.
-// It covers the 34 values of applyToonStyle and applyMix together, plus the three toon reflections
-// settings and the Natural blend tick, which no built-in preset sets (38 in all). The weights are one
-// array in Settings, so they get their own names here. A file saved before a setting was added has
-// no line for it, and the setting keeps its default (toon reflections Off, for example).
+// It covers the 37 values of applyToonStyle and applyMix together, plus the three toon reflections
+// settings, the six Natural blend ticks and their six Softness values, Toon normal maps and NPR
+// uses tone mapping, which no built-in preset sets (54 in all). The weights and the Natural blend
+// values are arrays in Settings, so they get their own names here.
+// A file saved before a setting was added has no line for it, and the setting keeps its default
+// (toon reflections Off, or Highlight on, for example).
 static std::vector<PresetField> presetFields(Settings& s) {
   return {
     // NPR shading, what a toon style sets
@@ -170,12 +189,15 @@ static std::vector<PresetField> presetFields(Settings& s) {
     { "threeBandDarkColor", nullptr, nullptr, nullptr, &s.threeBandDarkColor, 0.0f, 1.0f },
     { "threeBandMiddleColor", nullptr, nullptr, nullptr, &s.threeBandMiddleColor, 0.0f, 1.0f },
     { "threeBandLitColor", nullptr, nullptr, nullptr, &s.threeBandLitColor, 0.0f, 1.0f },
+    { "bandColorsOn", nullptr, nullptr, &s.bandColorsOn, nullptr, 0.0f, 1.0f },
+    { "toonShadowOn", nullptr, nullptr, &s.toonShadowOn, nullptr, 0.0f, 1.0f },
     { "shadowThreshold", &s.shadowThreshold, nullptr, nullptr, nullptr, 0.05f, 0.95f },
+    { "highlightOn", nullptr, nullptr, &s.highlightOn, nullptr, 0.0f, 1.0f },
     { "highlightThreshold", &s.highlightThreshold, nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "highlightStrength", &s.highlightStrength, nullptr, nullptr, nullptr, 0.0f, 4.0f },
     { "highlightFollowsRamp", nullptr, nullptr, &s.highlightFollowsRamp, nullptr, 0.0f, 1.0f },
     { "toonAmbient", nullptr, &s.toonAmbient, nullptr, nullptr, (float)TOON_AMBIENT_FLAT,
-      (float)TOON_AMBIENT_SKY_BANDED },
+      (float)TOON_AMBIENT_OFF },
     { "ambientColor", nullptr, nullptr, nullptr, &s.ambientColor, 0.0f, 1.0f },
     { "ambientTakesBandColors", nullptr, nullptr, &s.ambientTakesBandColors, nullptr, 0.0f, 1.0f },
     { "rimOn", nullptr, nullptr, &s.rimOn, nullptr, 0.0f, 1.0f },
@@ -197,7 +219,21 @@ static std::vector<PresetField> presetFields(Settings& s) {
     { "reflectionsWeight", &s.weights[4], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "rimWeight", &s.weights[5], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "toneMappingWeight", &s.toneMappingWeight, nullptr, nullptr, nullptr, 0.0f, 1.0f },
-    { "naturalBlend", nullptr, nullptr, &s.naturalBlend, nullptr, 0.0f, 1.0f },
+    { NATURAL_BLEND_KEYS[0], nullptr, nullptr, &s.naturalBlend[0], nullptr, 0.0f, 1.0f },
+    { NATURAL_BLEND_KEYS[1], nullptr, nullptr, &s.naturalBlend[1], nullptr, 0.0f, 1.0f },
+    { NATURAL_BLEND_KEYS[2], nullptr, nullptr, &s.naturalBlend[2], nullptr, 0.0f, 1.0f },
+    { NATURAL_BLEND_KEYS[3], nullptr, nullptr, &s.naturalBlend[3], nullptr, 0.0f, 1.0f },
+    { NATURAL_BLEND_KEYS[4], nullptr, nullptr, &s.naturalBlend[4], nullptr, 0.0f, 1.0f },
+    { NATURAL_BLEND_KEYS[5], nullptr, nullptr, &s.naturalBlend[5], nullptr, 0.0f, 1.0f },
+    { NATURAL_SOFTNESS_KEYS[0], &s.naturalSoftness[0], nullptr, nullptr, nullptr, 0.0f, 0.5f },
+    { NATURAL_SOFTNESS_KEYS[1], &s.naturalSoftness[1], nullptr, nullptr, nullptr, 0.0f, 0.5f },
+    { NATURAL_SOFTNESS_KEYS[2], &s.naturalSoftness[2], nullptr, nullptr, nullptr, 0.0f, 0.5f },
+    { NATURAL_SOFTNESS_KEYS[3], &s.naturalSoftness[3], nullptr, nullptr, nullptr, 0.0f, 0.5f },
+    { NATURAL_SOFTNESS_KEYS[4], &s.naturalSoftness[4], nullptr, nullptr, nullptr, 0.0f, 0.5f },
+    { NATURAL_SOFTNESS_KEYS[5], &s.naturalSoftness[5], nullptr, nullptr, nullptr, 0.0f, 0.5f },
+    // Two switches from other sections that a saved preset keeps too, as they change the toon look
+    { "toonNormalMaps", nullptr, nullptr, &s.toonNormalMaps, nullptr, 0.0f, 1.0f },
+    { "toonUsesToneMapping", nullptr, nullptr, &s.toonUsesToneMapping, nullptr, 0.0f, 1.0f },
   };
 }
 
@@ -443,7 +479,7 @@ bool writeSavedPresets(const std::string& path, const std::vector<SavedPreset>& 
 }
 
 
-// A saved preset made from the current settings: the 38 values of the list, the rest at defaults
+// A saved preset made from the current settings: the 54 values of the list, the rest at defaults
 SavedPreset makeSavedPreset(const std::string& name, const Settings& settings) {
   SavedPreset preset = { name, Settings() };
   // presetFields needs a Settings it can point into, so it gets a copy

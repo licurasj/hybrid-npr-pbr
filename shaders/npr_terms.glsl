@@ -16,7 +16,9 @@ uniform vec3 uDarkBandColor;        // color of each band, linear; white leaves 
 uniform vec3 uMiddleBandColor;      // used only with 3 bands
 uniform vec3 uLitBandColor;
 uniform bool uAmbientTakesBandColors; // when on, the toon ambient is tinted by the band colors
+uniform bool uToonShadowOn;         // when off, the toon side has no cast shadows
 uniform float uShadowThreshold;     // visibility where the toon shadow edge sits, 0 to 1
+uniform bool uHighlightOn;          // whether the toon highlight is drawn at all
 uniform float uHighlightThreshold;  // where the highlight edge sits, 0 to 1
 uniform float uHighlightStrength;   // 1 is as bright as a white surface facing the light
 uniform bool uHighlightFollowsRamp; // when on, the highlight is dimmed by the ramp band it is in
@@ -29,7 +31,8 @@ uniform bool uRimUsesNormalMaps;    // when on, the rim uses the toon normal wit
 uniform int uToonReflections;       // toon reflections of metals, see TOON_REFLECTIONS_OFF below
 uniform float uReflectionShare;     // part of a metal's toon shading the reflection takes, 0 to 1
 uniform bool uReflectionEdges;      // when on, the share grows toward the outline (see reflectionShare)
-uniform bool uNaturalBlend;         // when on, the Hybrid view morphs the terms instead of cross-fading
+uniform bool uNaturalBlend[6];      // Natural blend on or off for each term (TERM_ numbers below)
+uniform float uNaturalSoftness[6];  // each term's extra edge half width at weight 0, 0 to 0.5
 
 // Smallest roughness the stylized highlight uses
 // Below about 0.15 the highlight would be smaller than a pixel, so smooth surfaces get a small
@@ -50,12 +53,22 @@ const float MAX_FADE_WIDTH = 0.02;
 const int TOON_AMBIENT_FLAT = 0;
 const int TOON_AMBIENT_SKY = 1;
 const int TOON_AMBIENT_SKY_BANDED = 2;
+const int TOON_AMBIENT_OFF = 3;
 
 // Entries of the toon reflections menu
 // The same numbers are in src/settings.h (TOON_REFLECTIONS_OFF and the others); change both together.
 const int TOON_REFLECTIONS_OFF = 0;
 const int TOON_REFLECTIONS_PLAIN = 1;
 const int TOON_REFLECTIONS_STEPPED = 2;
+
+// Place of each term in the Natural blend lists above, the order of the blend sliders
+// (the same order as weights in src/settings.h)
+const int TERM_SHADOW = 0;
+const int TERM_DIFFUSE = 1;
+const int TERM_SPECULAR = 2;
+const int TERM_AMBIENT = 3;
+const int TERM_REFLECTIONS = 4;
+const int TERM_RIM = 5;
 
 // Lowest blur level of the prefiltered map the toon reflections read
 // A mirror-smooth metal reading the sharp image breaks the sky into many small islands whose
@@ -68,10 +81,6 @@ const float TOON_MIN_REFLECTION_LEVEL = 2.0;
 // of the sky around the sun, so with the full value almost everything landed in the dark band.
 // Our own pick, tried by eye on the five skies.
 const float REFLECTION_REFERENCE = 0.5;
-
-// Extra softness of the toon edges at Hybrid weight 0 when Natural blend is on, in each edge's
-// own units (a ramp position, for example). It shrinks to 0 at weight 1.
-const float NATURAL_SOFTNESS = 0.25;
 
 // Smallest brightness the banded ambient divides by
 // A black sky (or Intensity 0) would otherwise divide by 0.
@@ -105,26 +114,51 @@ float softStep(float edge, float x, float w) {
   return smoothstep(edge - w, edge + w, x);
 }
 
+// Extra half width of the toon edges of one term (a TERM_ number) for its Hybrid weight w
+// With Natural blend on for the term, its edges are wide and soft at low weight and sharpen to
+// their usual width at weight 1 (where this is 0). The term's Softness slider sets the width at
+// weight 0, in each edge's own units (a ramp position, for example). Off, it is always 0 and
+// nothing changes. Each edge then takes the larger of its usual width and this one (max), so 0
+// leaves it as it was.
+float naturalSoftness(int term, float w) {
+  if (uNaturalBlend[term]) {
+    return uNaturalSoftness[term] * (1.0 - w);
+  }
+  return 0.0;
+}
+
 // Half width of the toon shadow's soft edge
 // Where the visibility jumps from 0 to 1 between two pixels, softWidth gets about 0.7, and the
 // window threshold - w to threshold + w would reach past 0 or 1: a fully shadowed pixel would
 // get some light (up to about 0.45 at Threshold 0.05). Keeping w at most the distance from the
 // threshold to 0 and to 1 keeps visibility 0 fully dark and visibility 1 fully lit.
 // The Threshold slider and the preset loader keep the threshold in 0.05 to 0.95, so w is never 0.
+// With Natural blend for Shadow the edge is widened for its weight (naturalSoftness) before the cap,
+// here, so the toon shadow and the band edges inside it (bandSteps) use the same width.
 float shadowWidth(float vis) {
-  return min(softWidth(vis), min(uShadowThreshold, 1.0 - uShadowThreshold));
+  float w = max(softWidth(vis), naturalSoftness(TERM_SHADOW, uWeightShadow));
+  return min(w, min(uShadowThreshold, 1.0 - uShadowThreshold));
 }
 
 // Shadow with a sharp edge where the visibility crosses the threshold
 // The edge is softened over about a pixel so it does not look jagged.
+// With Toon shadow off the toon side has no cast shadows, so every point counts as lit. The if
+// is on a uniform, which is the same for every pixel, so softWidth may still run inside it.
 float shadowStylized(float vis) {
+  if (!uToonShadowOn) {
+    return 1.0;
+  }
   return softStep(uShadowThreshold, vis, shadowWidth(vis));
 }
 
 // The blended shadow (physical mixed with toon by the Shadow slider) at visibility v
 // w is the toon edge's half width, given by the caller so that it stays the same for every v.
+// With Toon shadow off the toon shadow is 1 everywhere, as in shadowStylized.
 float blendedShadowAt(float v, float w) {
   v = clamp(v, 0.0, 1.0);
+  if (!uToonShadowOn) {
+    return mix(v, 1.0, uWeightShadow);
+  }
   return mix(v, softStep(uShadowThreshold, v, w), uWeightShadow);
 }
 
@@ -219,15 +253,17 @@ float rampPosition(Surface s, Light l, float shadow) {
 // same step without the shadow. Without this, a surface just below a band edge (the floor at a low
 // light) got thin bright lines along its cast shadows. Where nothing is in shadow both steps are
 // the same.
+// soft is the extra half width of Natural blend for the term that asks (see naturalSoftness):
+// both widths take at least that much.
 // This must run for every pixel, so not inside an if (dFdx compares with neighbouring pixels).
-vec2 bandSteps(Surface s, Light l, float shadow, float vis) {
+vec2 bandSteps(Surface s, Light l, float shadow, float vis, float soft) {
   float t = rampPosition(s, l, shadow);
   float plain = rampPosition(s, l, 1.0);
-  float plainWidth = softWidth(plain);
+  float plainWidth = max(softWidth(plain), soft);
   float toonWidth = shadowWidth(vis);
   float changeX = dFdx(plain) * shadow + plain * shadowChange(vis, dFdx(vis), toonWidth);
   float changeY = dFdy(plain) * shadow + plain * shadowChange(vis, dFdy(vis), toonWidth);
-  float w = max(0.7071 * length(vec2(changeX, changeY)), MIN_EDGE_WIDTH);
+  float w = max(max(0.7071 * length(vec2(changeX, changeY)), MIN_EDGE_WIDTH), soft);
   float first = min(softStep(uFirstEdge, t, w), softStep(uFirstEdge, plain, plainWidth));
   float second = min(softStep(uSecondEdge, t, w), softStep(uSecondEdge, plain, plainWidth));
   return vec2(first, second);
@@ -237,9 +273,9 @@ vec2 bandSteps(Surface s, Light l, float shadow, float vis) {
 // Metals keep their base color here, a black toon metal would look wrong.
 // Each band's brightness and color multiply together (bandGainFromSteps). A cast shadow lowers the
 // position, so it gets the dark band's color in the same way as the side facing away from the
-// light.
-vec3 diffuseStylized(Surface s, Light l, float shadow, float vis) {
-  vec2 steps = bandSteps(s, l, shadow, vis);
+// light. soft is the extra edge width of Natural blend for the Diffuse weight.
+vec3 diffuseStylized(Surface s, Light l, float shadow, float vis, float soft) {
+  vec2 steps = bandSteps(s, l, shadow, vis, soft);
   return s.baseColor / PI * bandGainFromSteps(steps.x, steps.y) * l.radiance;
 }
 
@@ -258,7 +294,9 @@ float fadeAtTerminator(float NdotL) {
 // is 1 / (pi a^2). Divided by the peak it goes from 1 in the middle of the highlight toward 0,
 // so the threshold sits at the same place for every roughness, and a rougher surface gets a
 // larger spot.
-vec3 specularStylized(Surface s, Light l, float shadow) {
+// soft is the extra edge width of Natural blend for the Specular weight, used by the highlight's
+// edge and by the band look-up of "Follows ramp bands".
+vec3 specularStylized(Surface s, Light l, float shadow, float soft) {
   float roughness = clamp(s.roughness, 0.0, 1.0);
   float r = max(roughness, TOON_MIN_ROUGHNESS);
   float a = r * r;
@@ -274,7 +312,7 @@ vec3 specularStylized(Surface s, Light l, float shadow) {
   // fully above the peak, so there is no highlight at all, and at 0 fully below 0, so the whole
   // lit side is covered flat.
   float T = uHighlightThreshold;
-  float w = edgeWidth(ratio);
+  float w = max(edgeWidth(ratio), soft);
   float mask = smoothstep(T - 2.0 * w * (1.0 - T), T + 2.0 * w * T, ratio);
 
   // No highlight on the side facing away from the light. Instead of a hard cut at N.L = 0 the
@@ -295,8 +333,13 @@ vec3 specularStylized(Surface s, Light l, float shadow) {
   // shadow once above. Looking it up with the shadow would dim a soft shadow edge twice.
   // It is worked out before the if, because softWidth compares with neighbouring pixels.
   float position = rampPosition(s, l, 1.0);
-  float positionWidth = softWidth(position);
+  float positionWidth = max(softWidth(position), soft);
   vec3 band = bandGain(position, positionWidth);
+  // With Highlight on unticked there is no toon highlight. It is checked only here, after every
+  // edge width above, to leave the lines of the usual highlight as they were.
+  if (!uHighlightOn) {
+    return vec3(0.0);
+  }
   if (uHighlightFollowsRamp) {
     highlight *= band;
   }
@@ -316,14 +359,21 @@ vec3 specularStylized(Surface s, Light l, float shadow) {
 // the highlight, so it shows only where the light reaches.
 // The edge widths are worked out first, before the if, because they compare with neighbouring
 // pixels. The shadow passed in is only multiplied, so no change of a change is taken.
-vec3 rimStylized(Surface s, Light l, float shadow) {
+// With Natural blend for Rim the edge gets the extra width soft for the Rim weight, and the rim
+// reaches in only Width times the weight: a thin soft sheen at low weight that widens and sharpens
+// into the full rim at weight 1.
+vec3 rimStylized(Surface s, Light l, float shadow, float soft) {
   float x = 1.0 - max(dot(s.N, s.V), 0.0);
-  float w = edgeWidth(x);
+  float w = max(edgeWidth(x), soft);
   float fade = fadeAtTerminator(dot(s.N, l.L));
   if (!uRimOn) {
     return vec3(0.0);
   }
-  float E = 1.0 - uRimWidth;
+  float reach = uRimWidth;
+  if (uNaturalBlend[TERM_RIM]) {
+    reach = uRimWidth * uWeightRim;
+  }
+  float E = 1.0 - reach;
   float mask = smoothstep(E - 2.0 * w * (1.0 - E), E + 2.0 * w * E, x);
   vec3 rim = mask * uRimStrength * uRimColor * l.radiance / PI;
   if (uRimLitSideOnly) {
@@ -352,7 +402,7 @@ vec3 skyLightAlong(vec3 n) {
   return max(light, vec3(0.0)) * uEnvironmentIntensity;
 }
 
-// Toon ambient: soft fill light on the stylized side, one of three choices
+// Toon ambient: soft fill light on the stylized side, one of three choices, or Off for none
 // Flat: the ambient color times the base color, the same everywhere. The environment does not
 // change it.
 // From sky: the sky's fill light from the irradiance map times the base color, like the
@@ -373,23 +423,29 @@ vec3 skyLightAlong(vec3 n) {
 // color like the diffuse does. From sky, banded uses its own sky position. Without this the
 // untinted fill would wash out a colored shadow. Flat and From sky use the same band steps as the
 // diffuse (bandSteps). The sky position has no shadow in it, so it needs no such care.
-vec3 ambientStylized(Surface s, Light l, float shadow, float vis) {
+// soft is the extra edge width of Natural blend for the Ambient weight. Only the edges widen (From
+// sky, banded and the band-color tint); Flat and From sky have none of their own.
+vec3 ambientStylized(Surface s, Light l, float shadow, float vis, float soft) {
   vec3 fill = readEnvironmentMap(uIrradianceMap, s.N, 0.0);
   vec3 smoothFill = skyLightAlong(s.N);
   float smoothBrightness = luminance(smoothFill);
   float brightest = max(uBrightestFill * uEnvironmentIntensity, MIN_FILL);
   // Worked out before the ifs, because softWidth compares with neighbouring pixels
   float skyPosition = smoothBrightness / brightest;
-  float skyWidth = softWidth(skyPosition);
+  float skyWidth = max(softWidth(skyPosition), soft);
   float band = bandBrightness(skyPosition, skyWidth);
   vec3 bandWithColor = bandGain(skyPosition, skyWidth);
-  vec2 lightSteps = bandSteps(s, l, shadow, vis);
+  vec2 lightSteps = bandSteps(s, l, shadow, vis, soft);
 
   vec3 tint = vec3(1.0);
   if (uAmbientTakesBandColors) {
     tint = bandColorFromSteps(lightSteps.x, lightSteps.y);
   }
 
+  // Off: no toon ambient at all (checked after the edge widths above)
+  if (uToonAmbient == TOON_AMBIENT_OFF) {
+    return vec3(0.0);
+  }
   if (uToonAmbient == TOON_AMBIENT_FLAT) {
     return uAmbientColor * s.baseColor * tint;
   }
@@ -403,16 +459,6 @@ vec3 ambientStylized(Surface s, Light l, float shadow, float vis) {
     return skyColor * bandWithColor * brightest * s.baseColor;
   }
   return skyColor * band * brightest * s.baseColor;
-}
-
-// Extra half width of the toon edges for the Hybrid weight w of a term
-// With Natural blend on, the edges are wide and soft at low weight and sharpen to their usual
-// width at weight 1 (where this is 0). Off, it is always 0 and nothing changes.
-float naturalSoftness(float w) {
-  if (uNaturalBlend) {
-    return NATURAL_SOFTNESS * (1.0 - w);
-  }
-  return 0.0;
 }
 
 // Blur level of the prefiltered map for the toon reflections: the realistic level (roughness 0

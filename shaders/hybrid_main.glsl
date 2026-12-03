@@ -199,12 +199,20 @@ void main() {
   float vis = shadowVisibility(s.position, plainN);
 
   // Blend each term, 0 is physical and 1 is stylized
+  // With Natural blend on for a term, its stylized side gets extra soft edges for its own weight
+  // (0 otherwise, see naturalSoftness); the toon shadow takes its own inside shadowWidth.
   float shadow = mix(shadowPhysical(vis), shadowStylized(vis), uWeightShadow);
+  float diffuseSoft = naturalSoftness(TERM_DIFFUSE, uWeightDiffuse);
+  float specularSoft = naturalSoftness(TERM_SPECULAR, uWeightSpecular);
+  float ambientSoft = naturalSoftness(TERM_AMBIENT, uWeightAmbient);
+  float rimSoft = naturalSoftness(TERM_RIM, uWeightRim);
   // The physical terms light the surface s, the stylized terms the surface toon (they differ only
   // in the normal, see the normal map above).
-  vec3 diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(toon, l, shadow, vis), uWeightDiffuse);
-  vec3 specular = mix(specularPhysical(s, l, shadow), specularStylized(toon, l, shadow), uWeightSpecular);
-  vec3 ambient = mix(ambientPhysical(s), ambientStylized(toon, l, shadow, vis), uWeightAmbient);
+  vec3 diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(toon, l, shadow, vis, diffuseSoft),
+                     uWeightDiffuse);
+  vec3 specular = mix(specularPhysical(s, l, shadow), specularStylized(toon, l, shadow, specularSoft),
+                      uWeightSpecular);
+  vec3 ambient = mix(ambientPhysical(s), ambientStylized(toon, l, shadow, vis, ambientSoft), uWeightAmbient);
   // The toon reflections always use the plain normal (see reflectionsStylized)
   Surface mirror = toon;
   mirror.N = plainN;
@@ -214,13 +222,18 @@ void main() {
   float share = reflectionShare(mirror);
   if (uToonReflections != TOON_REFLECTIONS_OFF) {
     float keep = 1.0 - share;
-    diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(toon, l, shadow, vis) * keep, uWeightDiffuse);
-    ambient = mix(ambientPhysical(s), ambientStylized(toon, l, shadow, vis) * keep, uWeightAmbient);
+    diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(toon, l, shadow, vis, diffuseSoft) * keep,
+                  uWeightDiffuse);
+    ambient = mix(ambientPhysical(s), ambientStylized(toon, l, shadow, vis, ambientSoft) * keep,
+                  uWeightAmbient);
   }
-  // Natural blend morphs between the ends; otherwise, and with toon reflections off or a share of
-  // 0 (there is nothing to morph into), the two reflections are mixed as before. Only the morph
-  // softens the edges, so the mix and both ends keep the usual edges.
-  bool morph = uNaturalBlend && uToonReflections != TOON_REFLECTIONS_OFF && uReflectionShare > 0.0 &&
+  // Natural blend for Reflections morphs between the ends; otherwise, and with toon reflections
+  // off or a share of 0 (there is nothing to morph into), the two reflections are mixed as before.
+  // Only the morph softens the reflection's edges, so the mix and both ends keep the usual edges.
+  // The morph needs the prefiltered maps, so with the Simple method the Reflections tick does
+  // nothing.
+  bool morph = uNaturalBlend[TERM_REFLECTIONS] &&
+               uToonReflections != TOON_REFLECTIONS_OFF && uReflectionShare > 0.0 &&
                uEnvironmentMethod != METHOD_SIMPLE &&
                uWeightReflections > 0.0 && uWeightReflections < 1.0;
   vec3 reflections = mix(reflectionsPhysical(s), reflectionsStylized(mirror, share), uWeightReflections);
@@ -228,7 +241,7 @@ void main() {
   // morph counts as much as the Reflection share, so a small share is close to the plain mix.
   if (morph) {
     vec3 natural = reflectionsNatural(s, mirror, share, uWeightReflections,
-                                      naturalSoftness(uWeightReflections));
+                                      naturalSoftness(TERM_REFLECTIONS, uWeightReflections));
     if (s.metallic > 0.0) {
       reflections = mix(reflections, natural, uReflectionShare);
     }
@@ -241,7 +254,7 @@ void main() {
   if (!uRimUsesNormalMaps) {
     rimSurface.N = plainN;
   }
-  vec3 rim = mix(vec3(0.0), rimStylized(rimSurface, l, shadow), uWeightRim);
+  vec3 rim = mix(vec3(0.0), rimStylized(rimSurface, l, shadow, rimSoft), uWeightRim);
 
   // Debug views show one value on its own, in the same order as the debug view menu
   // The numbers are kept in step by hand with DEBUG_VIEW_NAMES in src/ui.cpp and the DEBUG_

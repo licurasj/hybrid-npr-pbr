@@ -502,7 +502,9 @@ static bool nprChanged(const Settings& s, const Settings& d) {
          colorChanged(s.threeBandDarkColor, d.threeBandDarkColor) ||
          colorChanged(s.threeBandMiddleColor, d.threeBandMiddleColor) ||
          colorChanged(s.threeBandLitColor, d.threeBandLitColor) ||
+         s.bandColorsOn != d.bandColorsOn || s.toonShadowOn != d.toonShadowOn ||
          sliderChanged(s.shadowThreshold, d.shadowThreshold, VALUE_FORMAT) ||
+         s.highlightOn != d.highlightOn ||
          sliderChanged(s.highlightThreshold, d.highlightThreshold, VALUE_FORMAT) ||
          sliderChanged(s.highlightStrength, d.highlightStrength, VALUE_FORMAT) ||
          s.highlightFollowsRamp != d.highlightFollowsRamp ||
@@ -523,8 +525,13 @@ static bool blendChanged(const Settings& s, const Settings& d) {
       return true;
     }
   }
+  for (int i = 0; i < WEIGHT_COUNT; i++) {
+    if (s.naturalBlend[i] != d.naturalBlend[i] ||
+        sliderChanged(s.naturalSoftness[i], d.naturalSoftness[i], VALUE_FORMAT)) {
+      return true;
+    }
+  }
   return sliderChanged(s.toneMappingWeight, d.toneMappingWeight, VALUE_FORMAT) ||
-         s.naturalBlend != d.naturalBlend ||
          s.realisticNormalMaps != d.realisticNormalMaps || s.toonNormalMaps != d.toonNormalMaps ||
          sliderChanged(s.normalStrength, d.normalStrength, VALUE_FORMAT);
 }
@@ -595,7 +602,10 @@ static void resetNpr(Settings& s, const Settings& d) {
   s.threeBandDarkColor = d.threeBandDarkColor;
   s.threeBandMiddleColor = d.threeBandMiddleColor;
   s.threeBandLitColor = d.threeBandLitColor;
+  s.bandColorsOn = d.bandColorsOn;
+  s.toonShadowOn = d.toonShadowOn;
   s.shadowThreshold = d.shadowThreshold;
+  s.highlightOn = d.highlightOn;
   s.highlightThreshold = d.highlightThreshold;
   s.highlightStrength = d.highlightStrength;
   s.highlightFollowsRamp = d.highlightFollowsRamp;
@@ -616,9 +626,10 @@ static void resetNpr(Settings& s, const Settings& d) {
 static void resetBlend(Settings& s, const Settings& d) {
   for (int i = 0; i < WEIGHT_COUNT; i++) {
     s.weights[i] = d.weights[i];
+    s.naturalBlend[i] = d.naturalBlend[i];
+    s.naturalSoftness[i] = d.naturalSoftness[i];
   }
   s.toneMappingWeight = d.toneMappingWeight;
-  s.naturalBlend = d.naturalBlend;
   s.realisticNormalMaps = d.realisticNormalMaps;
   s.toonNormalMaps = d.toonNormalMaps;
   s.normalStrength = d.normalStrength;
@@ -725,15 +736,93 @@ static void saveCurrentPreset(const Settings& settings, char* nameBox, const Mat
 
 // A collapsible part inside a section, such as Presets or Materials in the Blend section
 // It starts closed (or open with startOpen) and keeps its open state while the program runs.
-// Its contents are not indented, so the sliders inside keep the full panel width. The label may
-// end in "###id" to keep the same ID (and open state) when the shown text changes.
+// Its heading is a box across the panel like the section headers, but a little darker and about
+// as low as a line of text, so the two kinds of heading are easy to tell apart. This function
+// does not indent the contents, so the sliders of a top-level part keep the full panel width;
+// where a part sits inside another one, or should look nested, the caller indents it with
+// ImGui::Indent. The label may end in "###id" to keep the same ID (and open state) when the
+// shown text changes.
 static bool subPart(const char* label, bool startOpen = false) {
-  ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_NoTreePushOnOpen |
-                             ImGuiTreeNodeFlags_SpanAvailWidth;
+  ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_NoTreePushOnOpen;
   if (startOpen) {
     flags |= ImGuiTreeNodeFlags_DefaultOpen;
   }
-  return ImGui::TreeNodeEx(label, flags);
+  ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.22f, 0.22f, 0.22f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.26f, 0.26f, 0.26f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.29f, 0.29f, 0.29f, 1.0f));
+  ImVec2 padding = ImGui::GetStyle().FramePadding;
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding.x, padding.y * 0.5f));
+  bool open = ImGui::TreeNodeEx(label, flags);
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor(3);
+  return open;
+}
+
+
+// Whether the Natural blend ticks are shown in the Blend section
+// Only the panel uses it: it starts hidden, is not saved, and the ticks keep working while hidden.
+static bool naturalTicksShown = false;
+
+// Tooltip of each blend row's Natural blend tick, in the order of the blend sliders
+static const char* const NATURAL_TICK_TIPS[WEIGHT_COUNT] = {
+  "Natural blend for Shadow: the toon shadow's edge goes from soft to sharp\n"
+  "as the slider moves toward NPR (PBR and NPR are still mixed).\n"
+  "Greyed out while shadows are off",
+  "Natural blend for Diffuse: the band edges go from soft to sharp\n"
+  "as the slider moves toward NPR (PBR and NPR are still mixed)",
+  "Natural blend for Specular: the highlight's edge goes from soft to sharp\n"
+  "as the slider moves toward NPR (PBR and NPR are still mixed).\n"
+  "Changes nothing while Highlight on is unticked under NPR shading > Highlight",
+  "Natural blend for Ambient: the edges of From sky, banded and of the band color tint\n"
+  "go from soft to sharp as the slider moves toward NPR (PBR and NPR are still mixed).\n"
+  "Flat and From sky have no edges, so it changes nothing with them\n"
+  "unless Ambient takes band colors is ticked",
+  "Natural blend for Reflections: a metal's realistic reflection turns into the toon one\n"
+  "(blur, steps and color move together), as far as Reflection share sets;\n"
+  "the rest stays the ordinary mix of the two.\n"
+  "Needs the Prefiltered method in Environment and Look not Off\n"
+  "under NPR shading > Reflections",
+  "Natural blend for Rim: the rim's edge goes from soft to sharp and its reach grows\n"
+  "as the slider moves toward NPR.\n"
+  "Greyed out until Rim on is ticked in NPR shading",
+};
+
+// Text size of the Softness rows under the blend rows, as a share of the panel's text size
+const float SOFTNESS_TEXT_SIZE = 0.8f;
+
+// One blend slider row of the Blend section, for the term with number i
+// While the Natural blend ticks are shown, the term's tick sits before the bar, in the room the
+// caller left for it (tickRoom), and a ticked term shows its own Softness slider under the row.
+// The Softness row has smaller text and a thinner bar, so it reads as part of the row above, and
+// a small gap follows it. Its bar and number box start where the blend row's do.
+static void blendRow(const char* label, int i, Settings& settings, const Settings& defaults,
+                     const char* tip, float tickRoom) {
+  ImGui::PushID(label);
+  if (naturalTicksShown) {
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() - tickRoom);
+    ImGui::Checkbox("##natural", &settings.naturalBlend[i]);
+    ImGui::SetItemTooltip("%s", NATURAL_TICK_TIPS[i]);
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+  }
+  sliderWithBox(label, &settings.weights[i], defaults.weights[i], 0.0f, 1.0f, VALUE_FORMAT, tip);
+  if (naturalTicksShown && settings.naturalBlend[i]) {
+    float boxWidth = numberBoxWidth();
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * SOFTNESS_TEXT_SIZE);
+    ImVec2 padding = ImGui::GetStyle().FramePadding;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding.x, padding.y * 0.5f));
+    // The smaller text makes the number box narrower, so the bar gets that room back
+    ImGui::PushItemWidth(ImGui::CalcItemWidth() - boxWidth + numberBoxWidth());
+    sliderWithBox("Softness", &settings.naturalSoftness[i], defaults.naturalSoftness[i], 0.0f, 0.5f,
+                  VALUE_FORMAT,
+                  "Extra softness of this term's toon edges at weight 0 with Natural blend.\n"
+                  "It shrinks to none as the slider reaches NPR.\n"
+                  "0 keeps the usual edge width, 0.5 hides most bands until about 0.75");
+    ImGui::PopItemWidth();
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
+    ImGui::Spacing();
+  }
+  ImGui::PopID();
 }
 
 
@@ -748,7 +837,8 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
   ImGui::PushID(material == nullptr ? "Model presets" : "Material presets");
   char* nameBox = (material == nullptr) ? newPresetName : newMaterialPresetName;
   const char* buttonTip = (material == nullptr)
-      ? "Sets the NPR shading and the blend sliders\nRight-click to delete"
+      ? "Sets the NPR shading and the blend sliders\n"
+        "(with Toon normal maps and NPR uses tone mapping)\nRight-click to delete"
       : "Sets this material's six blend sliders only\nRight-click to delete";
 
   // The caption only shows once there is something under it
@@ -807,7 +897,8 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
     saveCurrentPreset(settings, nameBox, material);
   }
   ImGui::SetItemTooltip(material == nullptr
-      ? "Save the NPR shading and the blend sliders under this name"
+      ? "Save the NPR shading and the blend sliders under this name\n"
+        "(with Toon normal maps and NPR uses tone mapping)"
       : "Save this material's six blend sliders under this name\n"
         "(with the model-wide NPR shading and Tone mapping, so it works above too)");
   if (!savedPresetsMessage.empty()) {
@@ -1132,6 +1223,8 @@ static bool materialsPart(Settings& settings, const Model& model) {
 
   // Its own Presets part: the four mixes and the saved presets, for this material's six sliders
   // only (Tone mapping and the NPR shading stay model-wide)
+  // It is a part inside the Materials part, so it is one step indented
+  ImGui::Indent();
   if (subPart("Presets###materialPresets")) {
     ImGui::TextDisabled("Mix");
     for (int i = 0; i < MIX_PRESET_COUNT; i++) {
@@ -1146,6 +1239,7 @@ static bool materialsPart(Settings& settings, const Model& model) {
     }
     savedPresetsPart(settings, &blend);
   }
+  ImGui::Unindent();
 
   // The six sliders; each reset arrow puts the value back to the model-wide slider
   const char* blendTip = "0 = PBR, 1 = NPR\nThe arrow goes back to the model-wide value";
@@ -1284,9 +1378,59 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     // Presets first, then the model-wide sliders and Normal maps, then the Materials part
     presetsPart(settings);
 
+    // Natural blend, one tick per blend slider: the button shows or hides the ticks, and its
+    // label says how many are on. With a slider's tick on, its toon edges go from soft to sharp
+    // as the slider moves toward NPR (the two versions are still mixed); the rim's reach grows
+    // and the reflections morph. The arrow points down while the ticks are shown.
+    // The button and All sit above the blend rows, so the Softness rows that appear under ticked
+    // rows never move them.
+    int naturalOn = 0;
+    for (int i = 0; i < WEIGHT_COUNT; i++) {
+      if (settings.naturalBlend[i]) {
+        naturalOn++;
+      }
+    }
+    const char* naturalTip = "Show or hide the Natural blend ticks, one before each blend slider.\n"
+                             "With a slider's tick on, each toon edge goes from soft to sharp as the\n"
+                             "slider moves toward NPR, and the rim's reach grows; the PBR and NPR\n"
+                             "versions are still mixed. The toon reflections morph separately\n"
+                             "(needs the Prefiltered method and Look not Off).\n"
+                             "A ticked slider gets its own Softness. The ticks work while hidden too";
+    if (ImGui::ArrowButton("##naturalArrow", naturalTicksShown ? ImGuiDir_Down : ImGuiDir_Right)) {
+      naturalTicksShown = !naturalTicksShown;
+    }
+    ImGui::SetItemTooltip("%s", naturalTip);
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    std::string naturalLabel = "Natural blend (" + std::to_string(naturalOn) + " on)###naturalBlend";
+    if (ImGui::Button(naturalLabel.c_str())) {
+      naturalTicksShown = !naturalTicksShown;
+    }
+    ImGui::SetItemTooltip("%s", naturalTip);
+    // All: ticked while all six are on; a click ticks all six, or unticks them when all were on
+    if (naturalTicksShown) {
+      ImGui::SameLine();
+      bool all = naturalOn == WEIGHT_COUNT;
+      if (ImGui::Checkbox("All##naturalAll", &all)) {
+        for (int i = 0; i < WEIGHT_COUNT; i++) {
+          settings.naturalBlend[i] = all;
+        }
+      }
+      ImGui::SetItemTooltip("Tick or untick Natural blend for all six blend sliders");
+    }
+
     // Every row is sized for the longest label, so all bars line up and the reset arrows of
-    // Reflections and Tone mapping still fit while the panel has a scroll bar
-    ImGui::PushItemWidth(widthForLongLabel("Tone mapping"));
+    // Reflections and Tone mapping still fit while the panel has a scroll bar.
+    // While the Natural blend ticks are shown, every row (Tone mapping too) starts one tick further
+    // right and ends at the same place, so the ticks sit before the bars and the bars still line up.
+    // (ImGui::Indent with 0 would use the default indent, so it is only called when needed.)
+    float tickRoom = 0.0f;
+    if (naturalTicksShown) {
+      tickRoom = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
+    }
+    ImGui::PushItemWidth(widthForLongLabel("Tone mapping") - tickRoom);
+    if (naturalTicksShown) {
+      ImGui::Indent(tickRoom);
+    }
 
     // PBR over the left end of the slider bars and NPR over the right end
     // The bars end where the number boxes start.
@@ -1299,28 +1443,31 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
 
     // The same tooltip on every blend slider
     const char* blendTip = "0 = PBR, 1 = NPR";
-    // Greyed out while shadows are off, as it changes nothing then
+    // Greyed out while shadows are off, as it changes nothing then (its tick and Softness too)
     ImGui::BeginDisabled(!settings.shadowsOn);
-    sliderWithBox("Shadow", &settings.weights[0], defaults.weights[0], 0.0f, 1.0f, VALUE_FORMAT,
-                  "0 = PBR, 1 = NPR\nOnly the cast shadow's edge changes, from soft to hard;\n"
-                  "inside stays dark and outside stays lit.\n"
-                  "Easiest to see with the Shadow visibility debug view");
+    blendRow("Shadow", 0, settings, defaults,
+             "0 = PBR, 1 = NPR\nWith Toon shadow on, only the cast shadow's edge changes,\n"
+             "from soft to hard; inside stays dark and outside stays lit.\n"
+             "With Toon shadow off under NPR shading > Shadow, NPR has no cast shadows,\n"
+             "so toward NPR the whole cast shadow fades out.\n"
+             "Easiest to see with the Shadow visibility debug view", tickRoom);
     ImGui::EndDisabled();
-    sliderWithBox("Diffuse", &settings.weights[1], defaults.weights[1], 0.0f, 1.0f, VALUE_FORMAT,
-                  blendTip);
-    sliderWithBox("Specular", &settings.weights[2], defaults.weights[2], 0.0f, 1.0f, VALUE_FORMAT,
-                  blendTip);
-    sliderWithBox("Ambient", &settings.weights[3], defaults.weights[3], 0.0f, 1.0f, VALUE_FORMAT,
-                  blendTip);
-    sliderWithBox("Reflections", &settings.weights[4], defaults.weights[4], 0.0f, 1.0f, VALUE_FORMAT,
-                  "0 = PBR, 1 = NPR\nWith Look Off under NPR shading > Reflections, NPR has none,\n"
-                  "so toward NPR they fade out");
+    blendRow("Diffuse", 1, settings, defaults, blendTip, tickRoom);
+    blendRow("Specular", 2, settings, defaults,
+             "0 = PBR, 1 = NPR\nWith Highlight on unticked under NPR shading > Highlight,\n"
+             "NPR has none, so toward NPR it fades out", tickRoom);
+    blendRow("Ambient", 3, settings, defaults,
+             "0 = PBR, 1 = NPR\nWith Source Off under NPR shading > Ambient, NPR has none,\n"
+             "so toward NPR it fades out", tickRoom);
+    blendRow("Reflections", 4, settings, defaults,
+             "0 = PBR, 1 = NPR\nWith Look Off under NPR shading > Reflections, NPR has none,\n"
+             "so toward NPR they fade out", tickRoom);
     // Greyed out while the rim is off, as it changes nothing then; the value is kept
     ImGui::BeginDisabled(!settings.rimOn);
-    sliderWithBox("Rim", &settings.weights[5], defaults.weights[5], 0.0f, 1.0f, VALUE_FORMAT,
-                  "0 = PBR, 1 = NPR\nPBR has no rim light, so toward PBR it fades out.\n"
-                  "Greyed out until Rim on is ticked in NPR shading.\n"
-                  "The ground never has a rim");
+    blendRow("Rim", 5, settings, defaults,
+             "0 = PBR, 1 = NPR\nPBR has no rim light, so toward PBR it fades out.\n"
+             "Greyed out until Rim on is ticked in NPR shading.\n"
+             "The ground never has a rim", tickRoom);
     ImGui::EndDisabled();
 
     // Exposure and the tone curve of the Hybrid view, between how PBR and NPR get them
@@ -1332,24 +1479,9 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                   "0 = PBR, 1 = NPR\nGreyed out while NPR uses tone mapping is ticked,\n"
                   "as both ends are the same then");
     ImGui::EndDisabled();
-
-    // Natural blend turns the PBR version of a term into the NPR one instead of mixing the two
-    // pictures. For now only the reflections do that, so it is greyed out while the toon
-    // reflections are off or missing, and with the Simple method, which has no maps to morph
-    // with; its reset arrow stays usable.
-    bool toonReflectionsShown = settings.toonReflections != TOON_REFLECTIONS_OFF &&
-                                settings.prefilteredMapReady;
-    bool prefilteredUsed = settings.environmentMethod == METHOD_PREFILTERED &&
-                           settings.prefilteredMethodReady;
-    ImGui::BeginDisabled(!toonReflectionsShown || !prefilteredUsed);
-    ImGui::Checkbox("Natural blend", &settings.naturalBlend);
-    ImGui::SetItemTooltip("Turn the PBR reflection into the toon one as the Reflections slider moves\n"
-                          "(blur, steps and color move together) instead of mixing two pictures.\n"
-                          "Needs the Prefiltered method in Environment.\n"
-                          "Greyed out while Look is Off under NPR shading > Reflections,\n"
-                          "and with the Simple method");
-    ImGui::EndDisabled();
-    resetArrow("Natural blend", &settings.naturalBlend, defaults.naturalBlend);
+    if (naturalTicksShown) {
+      ImGui::Unindent(tickRoom);
+    }
 
     // Normal maps of a model file or a sphere material, for each side on its own, and how strong
     // they are (the Plain sphere has no normal map)
@@ -1583,99 +1715,141 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     toonStyleRow(settings);
 
     // The ramp splits the toon diffuse into flat bands
+    // A part that starts open. The Ramp menu stays outside the fold, so it can be switched quickly;
+    // the band settings sit in three smaller parts inside it, one step indented, which start closed.
     // Each ramp keeps its own values, so only the sliders of the picked one are shown.
+    bool rampOpen = subPart("Ramp###ramp", true);
     ImGui::Combo("Ramp", &settings.rampChoice, "Two bands\0Three bands\0");
     resetArrow("Ramp", &settings.rampChoice, defaults.rampChoice);
-    const char* edgeTip = "Where one band turns into the next:\n"
-                          "0.5 is where the light stops reaching, higher moves the edge toward the light";
-    const char* bandTip = "Brightness of this band, 1 is fully lit";
-    // Short labels under two small headings, so the reset arrows still fit in the panel
-    ImGui::TextDisabled("Band edges");
-    if (settings.rampChoice == 0) {
-      sliderWithBox("Edge", &settings.twoBandEdge, defaults.twoBandEdge, EDGE_MIN, EDGE_MAX, VALUE_FORMAT,
-                    edgeTip);
-    } else {
-      // Whichever edge changed here pushes the other one (see keepEdgesApart)
-      float firstBefore = settings.threeBandFirstEdge;
-      sliderWithBox("First", &settings.threeBandFirstEdge, defaults.threeBandFirstEdge,
-                    EDGE_MIN, EDGE_MAX, VALUE_FORMAT, edgeTip);
-      if (settings.threeBandFirstEdge != firstBefore) {
-        keepEdgesApart(settings, true);
+    if (rampOpen) {
+      ImGui::Indent();
+      const char* edgeTip = "Where one band turns into the next:\n"
+                            "0.5 is where the light stops reaching, higher moves the edge toward the light";
+      const char* bandTip = "Brightness of this band, 1 is fully lit";
+      // Short labels under small headings, so the reset arrows still fit in the panel
+      if (subPart("Band edges###bandEdges")) {
+        if (settings.rampChoice == 0) {
+          sliderWithBox("Edge", &settings.twoBandEdge, defaults.twoBandEdge, EDGE_MIN, EDGE_MAX,
+                        VALUE_FORMAT, edgeTip);
+        } else {
+          // Whichever edge changed here pushes the other one (see keepEdgesApart)
+          float firstBefore = settings.threeBandFirstEdge;
+          sliderWithBox("First", &settings.threeBandFirstEdge, defaults.threeBandFirstEdge,
+                        EDGE_MIN, EDGE_MAX, VALUE_FORMAT, edgeTip);
+          if (settings.threeBandFirstEdge != firstBefore) {
+            keepEdgesApart(settings, true);
+          }
+          float secondBefore = settings.threeBandSecondEdge;
+          sliderWithBox("Second", &settings.threeBandSecondEdge, defaults.threeBandSecondEdge,
+                        EDGE_MIN, EDGE_MAX, VALUE_FORMAT,
+                        "Kept at least 0.05 above the first edge,\nmoving one edge pushes the other");
+          if (settings.threeBandSecondEdge != secondBefore) {
+            keepEdgesApart(settings, false);
+          }
+        }
       }
-      float secondBefore = settings.threeBandSecondEdge;
-      sliderWithBox("Second", &settings.threeBandSecondEdge, defaults.threeBandSecondEdge,
-                    EDGE_MIN, EDGE_MAX, VALUE_FORMAT,
-                    "Kept at least 0.05 above the first edge,\nmoving one edge pushes the other");
-      if (settings.threeBandSecondEdge != secondBefore) {
-        keepEdgesApart(settings, false);
+      if (subPart("Band brightness###bandBrightness")) {
+        if (settings.rampChoice == 0) {
+          sliderWithBox("Dark", &settings.twoBandDark, defaults.twoBandDark, 0.0f, 1.0f,
+                        VALUE_FORMAT, bandTip);
+          sliderWithBox("Lit", &settings.twoBandLit, defaults.twoBandLit, 0.0f, 1.0f,
+                        VALUE_FORMAT, bandTip);
+        } else {
+          sliderWithBox("Dark", &settings.threeBandDark, defaults.threeBandDark, 0.0f, 1.0f,
+                        VALUE_FORMAT, bandTip);
+          sliderWithBox("Middle", &settings.threeBandMiddle, defaults.threeBandMiddle, 0.0f, 1.0f,
+                        VALUE_FORMAT, bandTip);
+          sliderWithBox("Lit", &settings.threeBandLit, defaults.threeBandLit, 0.0f, 1.0f,
+                        VALUE_FORMAT, bandTip);
+        }
       }
+      // Band colors multiply the base color like the brightness does; white changes nothing
+      // The Band colors on tick stays outside the fold. The ID keeps these Dark and Lit apart from
+      // the brightness sliders above.
+      const char* colorTip = "Color of this band, multiplied with the base color.\n"
+                             "White leaves it as it is; the cast shadow takes the dark band's color";
+      bool colorsOpen = subPart("Band colors###bandColors");
+      ImGui::PushID("Band colors");
+      ImGui::Checkbox("Band colors on", &settings.bandColorsOn);
+      ImGui::SetItemTooltip("Use the band colors below; off, every band is white.\n"
+                            "The colors are kept, so ticking it again brings them back.\n"
+                            "The colors and Ambient takes band colors are greyed out while this is off");
+      resetArrow("Band colors on", &settings.bandColorsOn, defaults.bandColorsOn);
+      if (colorsOpen) {
+        // Greyed out while the band colors are off, as they change nothing then; the values are kept
+        ImGui::BeginDisabled(!settings.bandColorsOn);
+        if (settings.rampChoice == 0) {
+          colorBox("Dark", &settings.twoBandDarkColor);
+          ImGui::SetItemTooltip("%s", colorTip);
+          resetArrow("Dark", &settings.twoBandDarkColor, defaults.twoBandDarkColor);
+          colorBox("Lit", &settings.twoBandLitColor);
+          ImGui::SetItemTooltip("%s", colorTip);
+          resetArrow("Lit", &settings.twoBandLitColor, defaults.twoBandLitColor);
+        } else {
+          colorBox("Dark", &settings.threeBandDarkColor);
+          ImGui::SetItemTooltip("%s", colorTip);
+          resetArrow("Dark", &settings.threeBandDarkColor, defaults.threeBandDarkColor);
+          colorBox("Middle", &settings.threeBandMiddleColor);
+          ImGui::SetItemTooltip("%s", colorTip);
+          resetArrow("Middle", &settings.threeBandMiddleColor, defaults.threeBandMiddleColor);
+          colorBox("Lit", &settings.threeBandLitColor);
+          ImGui::SetItemTooltip("%s", colorTip);
+          resetArrow("Lit", &settings.threeBandLitColor, defaults.threeBandLitColor);
+        }
+        ImGui::EndDisabled();
+      }
+      ImGui::PopID();
+      ImGui::Unindent();
     }
-    ImGui::TextDisabled("Band brightness");
-    if (settings.rampChoice == 0) {
-      sliderWithBox("Dark", &settings.twoBandDark, defaults.twoBandDark, 0.0f, 1.0f,
-                    VALUE_FORMAT, bandTip);
-      sliderWithBox("Lit", &settings.twoBandLit, defaults.twoBandLit, 0.0f, 1.0f,
-                    VALUE_FORMAT, bandTip);
-    } else {
-      sliderWithBox("Dark", &settings.threeBandDark, defaults.threeBandDark, 0.0f, 1.0f,
-                    VALUE_FORMAT, bandTip);
-      sliderWithBox("Middle", &settings.threeBandMiddle, defaults.threeBandMiddle, 0.0f, 1.0f,
-                    VALUE_FORMAT, bandTip);
-      sliderWithBox("Lit", &settings.threeBandLit, defaults.threeBandLit, 0.0f, 1.0f,
-                    VALUE_FORMAT, bandTip);
-    }
-    // Band colors multiply the base color like the brightness does; white changes nothing
-    // The ID keeps these Dark and Lit apart from the brightness sliders above.
-    const char* colorTip = "Color of this band, multiplied with the base color.\n"
-                           "White leaves it as it is; the cast shadow takes the dark band's color";
-    ImGui::TextDisabled("Band colors");
-    ImGui::PushID("Band colors");
-    if (settings.rampChoice == 0) {
-      colorBox("Dark", &settings.twoBandDarkColor);
-      ImGui::SetItemTooltip("%s", colorTip);
-      resetArrow("Dark", &settings.twoBandDarkColor, defaults.twoBandDarkColor);
-      colorBox("Lit", &settings.twoBandLitColor);
-      ImGui::SetItemTooltip("%s", colorTip);
-      resetArrow("Lit", &settings.twoBandLitColor, defaults.twoBandLitColor);
-    } else {
-      colorBox("Dark", &settings.threeBandDarkColor);
-      ImGui::SetItemTooltip("%s", colorTip);
-      resetArrow("Dark", &settings.threeBandDarkColor, defaults.threeBandDarkColor);
-      colorBox("Middle", &settings.threeBandMiddleColor);
-      ImGui::SetItemTooltip("%s", colorTip);
-      resetArrow("Middle", &settings.threeBandMiddleColor, defaults.threeBandMiddleColor);
-      colorBox("Lit", &settings.threeBandLitColor);
-      ImGui::SetItemTooltip("%s", colorTip);
-      resetArrow("Lit", &settings.threeBandLitColor, defaults.threeBandLitColor);
-    }
-    ImGui::PopID();
 
     // The toon shadow is a sharp edge cut from the soft shadow
+    // A part that starts open, with the Toon shadow tick outside the fold.
     // The ID keeps this Threshold apart from the highlight's Threshold below.
-    ImGui::TextDisabled("Shadow");
+    bool shadowOpen = subPart("Shadow###toonShadow", true);
     ImGui::PushID("Shadow");
-    // With shadows off every point counts as lit, so the threshold changes nothing then
+    // With shadows off every point counts as lit, so both change nothing then; the tick's reset
+    // arrow stays usable
     ImGui::BeginDisabled(!settings.shadowsOn);
-    sliderWithBox("Threshold", &settings.shadowThreshold, defaults.shadowThreshold,
-                  0.05f, 0.95f, VALUE_FORMAT,
-                  "How much of the light a point must see to count as lit.\n"
-                  "Higher makes cast shadows reach further into their soft edge");
+    ImGui::Checkbox("Toon shadow", &settings.toonShadowOn);
+    ImGui::SetItemTooltip("Cast shadows on the toon side. Off, the toon side has none\n"
+                          "(the bands still turn dark where the surface faces away from the light);\n"
+                          "the PBR side keeps its shadows.\n"
+                          "Greyed out while shadows are off in the Shadow section");
     ImGui::EndDisabled();
+    resetArrow("Toon shadow", &settings.toonShadowOn, defaults.toonShadowOn);
+    if (shadowOpen) {
+      ImGui::BeginDisabled(!settings.shadowsOn || !settings.toonShadowOn);
+      sliderWithBox("Threshold", &settings.shadowThreshold, defaults.shadowThreshold,
+                    0.05f, 0.95f, VALUE_FORMAT,
+                    "How much of the light a point must see to count as lit.\n"
+                    "Higher makes cast shadows reach further into their soft edge");
+      ImGui::EndDisabled();
+    }
     ImGui::PopID();
 
     // The toon highlight is a flat spot whose size follows the roughness
-    ImGui::TextDisabled("Highlight");
-    sliderWithBox("Threshold", &settings.highlightThreshold, defaults.highlightThreshold,
-                  0.0f, 1.0f, VALUE_FORMAT,
-                  "Higher makes the spot smaller: 0 covers the lit side,\n"
-                  "0.5 puts the edge where the GGX peak has halved, 1 hides it");
-    sliderWithBox("Strength", &settings.highlightStrength, defaults.highlightStrength,
-                  0.0f, 4.0f, VALUE_FORMAT, "1 is as bright as a white surface facing the light");
-    ImGui::Checkbox("Follows ramp bands", &settings.highlightFollowsRamp);
-    ImGui::SetItemTooltip("Give the highlight the brightness and color of the ramp band it falls in,\n"
-                          "like painted toon art.\n"
-                          "Off, it is one shape that ends only where the light stops reaching");
-    resetArrow("Follows ramp bands", &settings.highlightFollowsRamp, defaults.highlightFollowsRamp);
+    // A part that starts open, with the Highlight on tick outside the fold.
+    bool highlightOpen = subPart("Highlight###toonHighlight", true);
+    ImGui::Checkbox("Highlight on", &settings.highlightOn);
+    ImGui::SetItemTooltip("Draw the toon highlight.\n"
+                          "The highlight settings below are greyed out while this is off");
+    resetArrow("Highlight on", &settings.highlightOn, defaults.highlightOn);
+    if (highlightOpen) {
+      // Greyed out while the highlight is off, as they change nothing then; the values are kept
+      ImGui::BeginDisabled(!settings.highlightOn);
+      sliderWithBox("Threshold", &settings.highlightThreshold, defaults.highlightThreshold,
+                    0.0f, 1.0f, VALUE_FORMAT,
+                    "Higher makes the spot smaller: 0 covers the lit side,\n"
+                    "0.5 puts the edge where the GGX peak has halved, 1 hides it");
+      sliderWithBox("Strength", &settings.highlightStrength, defaults.highlightStrength,
+                    0.0f, 4.0f, VALUE_FORMAT, "1 is as bright as a white surface facing the light");
+      ImGui::Checkbox("Follows ramp bands", &settings.highlightFollowsRamp);
+      ImGui::SetItemTooltip("Give the highlight the brightness and color of the ramp band it falls in,\n"
+                            "like painted toon art.\n"
+                            "Off, it is one shape that ends only where the light stops reaching");
+      resetArrow("Follows ramp bands", &settings.highlightFollowsRamp, defaults.highlightFollowsRamp);
+      ImGui::EndDisabled();
+    }
 
     // Toon reflections: metals reflect the sky, as flat steps or as it is
     // A part that starts open but can fold. The Look menu stays outside the fold, so the
@@ -1724,58 +1898,70 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     ImGui::PopID();
 
     // The rim light is a bright edge where the surface turns away from the camera
+    // A part that starts closed, as the rim is off by default; the Rim on tick stays outside the fold.
     // The ID keeps this Strength apart from the highlight's Strength above.
-    ImGui::TextDisabled("Rim light");
+    bool rimOpen = subPart("Rim light###rimLight");
     ImGui::PushID("Rim light");
     ImGui::Checkbox("Rim on", &settings.rimOn);
     ImGui::SetItemTooltip("A bright edge along the outline, added on top of the toon shading.\n"
                           "The Rim slider in Blend says how much of it the Hybrid view shows.\n"
                           "The rim settings below are greyed out while this is off");
     resetArrow("Rim on", &settings.rimOn, defaults.rimOn);
-    // The rest is greyed out while the rim is off, as it changes nothing then; the values are kept
-    ImGui::BeginDisabled(!settings.rimOn);
-    colorBox("Color", &settings.rimColor);
-    ImGui::SetItemTooltip("Color of the rim, not multiplied with the base color");
-    resetArrow("Color", &settings.rimColor, defaults.rimColor);
-    sliderWithBox("Width", &settings.rimWidth, defaults.rimWidth, 0.0f, 1.0f, VALUE_FORMAT,
-                  "How far the rim reaches in from the outline:\n"
-                  "0 shows nothing, 1 covers the side facing the camera");
-    sliderWithBox("Strength", &settings.rimStrength, defaults.rimStrength, 0.0f, 2.0f,
-                  VALUE_FORMAT, "1 is as bright as a white surface facing the light");
-    ImGui::Checkbox("Lit side only", &settings.rimLitSideOnly);
-    ImGui::SetItemTooltip("Show the rim only where the light reaches:\n"
-                          "not in shadow and not on the side facing away from the light");
-    resetArrow("Lit side only", &settings.rimLitSideOnly, defaults.rimLitSideOnly);
-    // The rim can only take the bumps the toon side has, so this also needs Toon normal maps
-    ImGui::BeginDisabled(!settings.toonNormalMaps);
-    ImGui::Checkbox("Rim uses normal maps", &settings.rimUsesNormalMaps);
-    ImGui::SetItemTooltip("Let the bumps of a normal map catch the rim (with Toon normal maps on).\n"
-                          "Off, the rim follows the smooth surface and stays a clean ring");
-    resetArrow("Rim uses normal maps", &settings.rimUsesNormalMaps, defaults.rimUsesNormalMaps);
-    ImGui::EndDisabled();
-    ImGui::EndDisabled();
+    if (rimOpen) {
+      // The rest is greyed out while the rim is off, as it changes nothing then; the values are kept
+      ImGui::BeginDisabled(!settings.rimOn);
+      colorBox("Color", &settings.rimColor);
+      ImGui::SetItemTooltip("Color of the rim, not multiplied with the base color");
+      resetArrow("Color", &settings.rimColor, defaults.rimColor);
+      sliderWithBox("Width", &settings.rimWidth, defaults.rimWidth, 0.0f, 1.0f, VALUE_FORMAT,
+                    "How far the rim reaches in from the outline:\n"
+                    "0 shows nothing, 1 covers the side facing the camera");
+      sliderWithBox("Strength", &settings.rimStrength, defaults.rimStrength, 0.0f, 2.0f,
+                    VALUE_FORMAT, "1 is as bright as a white surface facing the light");
+      ImGui::Checkbox("Lit side only", &settings.rimLitSideOnly);
+      ImGui::SetItemTooltip("Show the rim only where the light reaches:\n"
+                            "not in shadow and not on the side facing away from the light");
+      resetArrow("Lit side only", &settings.rimLitSideOnly, defaults.rimLitSideOnly);
+      // The rim can only take the bumps the toon side has, so this also needs Toon normal maps
+      ImGui::BeginDisabled(!settings.toonNormalMaps);
+      ImGui::Checkbox("Rim uses normal maps", &settings.rimUsesNormalMaps);
+      ImGui::SetItemTooltip("Let the bumps of a normal map catch the rim (with Toon normal maps on).\n"
+                            "Off, the rim follows the smooth surface and stays a clean ring");
+      resetArrow("Rim uses normal maps", &settings.rimUsesNormalMaps, defaults.rimUsesNormalMaps);
+      ImGui::EndDisabled();
+      ImGui::EndDisabled();
+    }
     ImGui::PopID();
 
     // The toon ambient is the soft fill light of the stylized side
-    // The order matches TOON_AMBIENT_FLAT, TOON_AMBIENT_SKY and TOON_AMBIENT_SKY_BANDED.
+    // A part that starts open, with the Source menu outside the fold.
+    // The order matches TOON_AMBIENT_FLAT, TOON_AMBIENT_SKY, TOON_AMBIENT_SKY_BANDED and
+    // TOON_AMBIENT_OFF (Off came last, so older saved numbers keep their meaning).
     // A short label, so its reset arrow still fits in the panel
-    ImGui::TextDisabled("Ambient");
-    ImGui::Combo("Source", &settings.toonAmbient, "Flat\0From sky\0From sky, banded\0");
+    bool ambientOpen = subPart("Ambient###toonAmbient", true);
+    ImGui::Combo("Source", &settings.toonAmbient, "Flat\0From sky\0From sky, banded\0Off\0");
     ImGui::SetItemTooltip("Flat: the ambient color below, the same everywhere.\n"
                           "From sky: the sky's fill light, turned and scaled by the Environment section.\n"
-                          "From sky, banded: the sky's fill light put into the ramp bands");
+                          "From sky, banded: the sky's fill light put into the ramp bands.\n"
+                          "Off: no toon ambient");
     resetArrow("Source", &settings.toonAmbient, defaults.toonAmbient);
-    // The color is used only by Flat
-    // Its reset arrow stays usable, so a changed color can still be put back while it is unused.
-    ImGui::BeginDisabled(settings.toonAmbient != TOON_AMBIENT_FLAT);
-    colorBox("Ambient color", &settings.ambientColor);
-    ImGui::EndDisabled();
-    resetArrow("Ambient color", &settings.ambientColor, defaults.ambientColor);
-    ImGui::Checkbox("Ambient takes band colors", &settings.ambientTakesBandColors);
-    ImGui::SetItemTooltip("Tint the ambient with the band colors (not their brightness),\n"
-                          "so a colored shadow is not washed out by the fill light");
-    resetArrow("Ambient takes band colors", &settings.ambientTakesBandColors,
-               defaults.ambientTakesBandColors);
+    if (ambientOpen) {
+      // The color is used only by Flat
+      // Its reset arrow stays usable, so a changed color can still be put back while it is unused.
+      ImGui::BeginDisabled(settings.toonAmbient != TOON_AMBIENT_FLAT);
+      colorBox("Ambient color", &settings.ambientColor);
+      ImGui::EndDisabled();
+      resetArrow("Ambient color", &settings.ambientColor, defaults.ambientColor);
+      // Greyed out while there is no ambient or no band colors to take; its reset arrow stays usable
+      ImGui::BeginDisabled(settings.toonAmbient == TOON_AMBIENT_OFF || !settings.bandColorsOn);
+      ImGui::Checkbox("Ambient takes band colors", &settings.ambientTakesBandColors);
+      ImGui::SetItemTooltip("Tint the ambient with the band colors (not their brightness),\n"
+                            "so a colored shadow is not washed out by the fill light.\n"
+                            "Greyed out while Source is Off or Band colors on is unticked");
+      ImGui::EndDisabled();
+      resetArrow("Ambient takes band colors", &settings.ambientTakesBandColors,
+                 defaults.ambientTakesBandColors);
+    }
   }
 
   // A double-click reset waits for the mouse button to be let go. Once the button is up and every
