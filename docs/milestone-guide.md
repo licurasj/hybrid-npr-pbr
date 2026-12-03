@@ -2246,6 +2246,80 @@ and width ("Own outline"), for example reddish brown around skin and black aroun
 
 ---
 
+## Fly camera (Both)
+
+**What gets done.** A second way to move the camera: fly freely through the scene with the
+keyboard and mouse, next to the orbit camera. Orbit stays the default. `F` or the Mode menu in the
+Camera section switches; the section also has a Fly speed slider and a line listing the keys.
+
+**Files.** `src/camera.h`, `src/camera.cpp`, `src/main.cpp`, `src/ui.cpp`, `src/ui.h`.
+
+**How.**
+
+1. **Same numbers as orbit.** `Camera` keeps `yaw`, `pitch`, `distance` and `target` and gains
+   `mode` (`CAMERA_ORBIT` or `CAMERA_FLY`) and `flySpeed`. The view is still
+   `eye = target + distance * direction(yaw, pitch)` and `glm::lookAt(eye, target, up)`, so
+   `cameraView` and `cameraProjection` did not change, and orbit to fly changes no number (no jump).
+   In fly mode the target is simply a point `distance` in front of the eye.
+2. **Moving.** `flyCamera(camera, right, up, forward, seconds)`:
+   - `front = -direction(yaw, pitch)` (the direction points from the target to the eye),
+     `side = normalize(cross(front, (0, 1, 0)))`, `up = (0, 1, 0)`.
+   - `move = right * side + up * worldUp + forward * front`. With no key held it returns at once,
+     so the numbers stay exactly as they are. When two keys add up to more than length 1 (W and D
+     together), `move` is divided by its length, so every direction goes at the same speed.
+   - `eye += flySpeed * seconds * move`, then
+     `target = eye - distance * direction(yaw, pitch)`, so eye and target move together.
+   - If the eye ends up more than 40 units from the center it is pulled back onto that sphere
+     (`eye * 40 / length(eye)`), well inside the far plane at 100.
+3. **Keys.** `handleFlyKeys` in `main.cpp` adds up `glfwGetKey(window, GLFW_KEY_W)` (and S, A, D,
+   E, Q) == `GLFW_PRESS` into right, up and forward. GLFW names keys by their place on a US
+   keyboard, so they stay in the same spot on other layouts. `F` toggles the mode once per press,
+   with the same "was it down last frame" check as `R`. The key's state is stored every frame, even
+   while the panel has the keyboard, so letting go of a slider with `F` held is not a new press.
+4. **Frame time.** `glfwGetTime()` at the start of each frame minus the last frame's time, capped
+   at 0.1 s with `std::min`, so a slow frame (a model load) does not throw the camera forward. The
+   first time is taken right before the loop, after loading. Speed times this time gives the same
+   distance per second at 30 or 144 fps; below 10 fps the cap makes flying slower.
+5. **Looking around.** `lookAroundCamera(camera, dx, dy)` uses the orbit's 0.3 degrees per pixel and
+   signs (`yaw -= dx * 0.3`, `pitch += dy * 0.3`), clamps pitch to plus or minus 89 so the view
+   never flips, and keeps the eye where it is: the target swings around it (no mouse movement, no
+   change). The wheel calls `flyWheelCamera`, which flies forward for 0.1 s times the wheel steps
+   (a trackpad gives fractions of a step, so it moves smoothly; turning back gives a negative time).
+6. **Back to orbit.** `setCameraMode` keeps the eye and points it at the center:
+   `yaw = degrees(atan(eye.x, eye.z))` (kept as it was when the eye is straight above or below the
+   center, where any yaw fits), `pitch = degrees(asin(eye.y / length))` clamped to 89,
+   `distance = clamp(length(eye), 1.5, 20)` and `target = (0, 0, 0)`. The clamps can move the eye
+   a little. So orbit, zoom and their
+   limits work as before. Reset camera and Reset all set `camera = Camera()`: the start view in
+   orbit mode, speed 2.
+7. **Panel and the keyboard.** `ImGui::Combo("Mode##camera", &mode, "Orbit\0Fly\0")`, then
+   `sliderWithBox` for Fly speed (0.2 to 10, default 2) inside `ImGui::BeginDisabled(...)` /
+   `ImGui::EndDisabled()` so it is greyed in orbit mode, and `ImGui::TextWrapped` for the keys. The
+   fly keys and `F` are skipped while `ImGui::GetIO().WantCaptureKeyboard` is true, which ImGui
+   sets while any control is in use: typing in a number box and also dragging a slider. ImGui sets
+   it inside `NewFrame` from the last frame, so on the frame a slider is clicked it is still false;
+   `ImGui::IsAnyItemActive()`, asked after the panel is built, covers that frame. Mouse look and the
+   wheel are skipped while `WantCaptureMouse` is true, as for orbit.
+
+**Choices and why** (for the slides):
+
+- **One description for both modes.** A separate fly camera (position plus a front vector, as in
+  the LearnOpenGL camera chapter) would need converting back and forth on every switch. Reusing the
+  orbit numbers needs no conversion, so switching to fly cannot jump, and a saved view is just the
+  mode, yaw, pitch, distance and target.
+- **Pointer stays free.** Looking around is a left drag, like orbiting, so the panel stays usable
+  and nothing needs releasing; it works with a trackpad click-drag too. Capturing the pointer would
+  allow endless turning but would need its own way out and more care on a Mac.
+- **W A S D with E up and Q down.** The usual layout in game engines' and 3D editors' fly modes. Space and Shift are left free for a later "faster" key.
+- **Speed in units per second.** Every model is scaled so its longest side is 2 units, so the
+  default of 2 is about one model length per second for every model; no extra scaling by model size
+  is needed. Two keys at once go at the same speed as one.
+- **Stop at 40 units.** Keeps the model inside the far plane, so near (0.1) and far (100) stay as
+  they are. A far plane that grows with distance would be more code with nothing to gain in our
+  scenes.
+
+---
+
 ## Sources
 
 - LearnOpenGL, the PBR chapters (theory, lighting, IBL) and the shadow mapping chapter, for the

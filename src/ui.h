@@ -42,5 +42,8 @@ bool uiWantsMouse();
 // Tell the key handling whether a text field in the panel is being typed into
 bool uiWantsKeyboard();
 
+// Tell the fly keys whether the panel uses the keyboard (a slider is dragged or a field typed into)
+bool uiHasKeyboard();
+
 // Clean up Dear ImGui at the end
 void shutdownUi();

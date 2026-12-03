@@ -23,7 +23,7 @@ material class hierarchy.
 |---|---|---|
 | `main.cpp` | Creates the window, loads everything once, runs the frame loop | Calls the modules below in order |
 | `settings.h` | One plain struct with every value the UI can change: blend weights (five terms, the rim and the outline plus tone mapping), light direction, shadow settings (on/off, softness, bias, map size), exposure, tone curve and the two tone mapping ticks, ramp choice with each ramp's band edges, band brightness and band colors, the toon switches (Band colors on, Toon shadow, Highlight on), the toon shadow threshold, toon highlight threshold, strength and the follows-ramp tick, the toon ambient source (Off among them) with its flat color, the ambient-takes-band-colors tick, the toon reflections (look, Reflection share, Edges reflect more), the rim light (on, color, width, strength, lit side only, uses normal maps), the outline (on, color, width), environment choice, background, rotation, intensity and method, view mode, debug view, the grid, ground and axes ticks, the smooth cut-out edges tick, the Natural blend tick and Softness of each blend slider; the per-material values (an Own blend tick and seven weights, and an Own outline tick with an outline color and width factor, for each material; one list per model file, kept while the program runs), the picked material and its flash strength | Read by the renderer, written by the UI |
-| `camera` | Orbit camera: turns mouse input into a view matrix and a projection matrix | Two matrices to the renderer |
+| `camera` | The camera in orbit or fly mode: turns mouse and key input (and, in fly mode, the time since the last frame) into a view matrix and a projection matrix; switches between the two modes | Two matrices to the renderer |
 | `shader` | Reads GLSL files, joins them, compiles, links, reports errors, sets uniforms, reloads on request | A program id |
 | `texture` | Loads images with stb_image and creates GPU textures with the right color space. Loads the `.hdr` environment image and turns it into a cubemap | Texture ids |
 | `environment` | Builds the environment lighting maps from the cubemap (irradiance and prefiltered maps) and the BRDF lookup table, with small fragment-shader passes | Texture ids |
@@ -41,7 +41,7 @@ flowchart TD
   main[main.cpp<br/>window, loading, frame loop]
   ui[ui<br/>ImGui panel]
   settings[settings.h<br/>all adjustable values]
-  camera[camera<br/>orbit camera]
+  camera[camera<br/>orbit and fly camera]
   model[model<br/>glTF loading]
   texture[texture<br/>images, cubemap]
   environment[environment<br/>lighting maps]
@@ -96,7 +96,10 @@ us can each work in our own file.
 
 ### On the CPU
 
-1. Read mouse and keyboard input. Update the camera and the light direction.
+1. Measure the time since the last frame (at most 0.1 s, so a slow frame such as a model load
+   does not make the camera jump). Read mouse and keyboard input. Update the camera (orbit or
+   fly mode; fly mode moves by speed times that time, so it feels the same at any frame rate above 10 fps) and
+   the light direction.
 2. Build the control panel. Slider changes go into `Settings`.
 3. Compute the light's view-projection matrix: an orthographic box that looks along the light
    direction and encloses the ball around the model (not the ground, which casts no shadow).
@@ -104,6 +107,16 @@ us can each work in our own file.
    a cubemap and build its lighting maps (see "Made at startup" below).
 5. When the Map size in the panel changed: make the shadow map again at the new size (if that
    fails, the old map and size are kept).
+
+**One set of numbers for both camera modes.** The camera is always five values: the mode, yaw,
+pitch, distance and a target point. The eye sits `distance` away from the target in the direction
+given by yaw and pitch, and looks at the target. Orbit mode turns the eye around the target, which
+stays at the scene center (0, 0, 0). Fly mode moves eye and target together with the keys and
+swings the target around the eye with the mouse. Switching from orbit to fly changes no number, so
+the picture does not jump. Switching back points the eye at the center again and keeps it where
+it is, unless orbit's limits move it (closer than 1.5 or farther than 20 units, or almost straight
+above or below). Saving these numbers (target as three) and reading them back gives exactly the
+same view.
 
 ### Made at startup
 

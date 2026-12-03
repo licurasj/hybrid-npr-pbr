@@ -444,13 +444,15 @@ static bool modelChanged(const Settings& s, const Settings& d) {
          s.smoothCutoutEdges != d.smoothCutoutEdges;
 }
 
-// The camera has no number boxes, so any move of at least a hundredth counts
+// The camera angles and position have no number boxes, so any move of at least a hundredth counts
+// The fly speed uses the same test as its slider.
 static bool cameraChanged(const Camera& c) {
   Camera d;
   float step = 0.01f;
-  return differs(c.yaw, d.yaw, step) || differs(c.pitch, d.pitch, step) ||
+  return c.mode != d.mode || differs(c.yaw, d.yaw, step) || differs(c.pitch, d.pitch, step) ||
          differs(c.distance, d.distance, step) || differs(c.target.x, d.target.x, step) ||
-         differs(c.target.y, d.target.y, step) || differs(c.target.z, d.target.z, step);
+         differs(c.target.y, d.target.y, step) || differs(c.target.z, d.target.z, step) ||
+         sliderChanged(c.flySpeed, d.flySpeed, VALUE_FORMAT);
 }
 
 static bool lightChanged(const Settings& s, const Settings& d) {
@@ -1643,12 +1645,31 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     }
   }
 
-  // The camera is moved with the mouse, so it has no sliders, only the reset
+  // The camera is moved with the mouse and keys, so it has no position sliders
+  // Resetting goes back to the start view in orbit mode.
   open = sectionHeader("Camera", cameraChanged(camera), &reset);
   if (reset) {
     camera = Camera();
   }
   if (open) {
+    Camera defaultCamera;
+    int mode = camera.mode;
+    ImGui::Combo("Mode##camera", &mode, "Orbit\0Fly\0");
+    ImGui::SetItemTooltip("Orbit turns around the model, fly moves freely (F switches)");
+    if (resetArrow("Mode", mode != defaultCamera.mode)) {
+      mode = defaultCamera.mode;
+    }
+    if (mode != camera.mode) {
+      setCameraMode(camera, mode);
+    }
+
+    // The speed only matters in fly mode, so it is grayed out in orbit mode
+    ImGui::BeginDisabled(camera.mode != CAMERA_FLY);
+    sliderWithBox("Fly speed", &camera.flySpeed, defaultCamera.flySpeed, MIN_FLY_SPEED, MAX_FLY_SPEED,
+                  VALUE_FORMAT, "How fast fly mode moves, in units per second (a model's longest side is 2 units)");
+    ImGui::EndDisabled();
+    ImGui::TextWrapped("Fly: W A S D move, E up, Q down, drag to look, wheel forward and back, F switches");
+
     if (ImGui::Button("Reset camera")) {
       camera = Camera();
     }
@@ -2105,6 +2126,15 @@ bool uiWantsMouse() {
 // Tell the key handling whether a text field in the panel is being typed into
 bool uiWantsKeyboard() {
   return ImGui::GetIO().WantTextInput;
+}
+
+
+// Tell the fly keys whether the panel uses the keyboard
+// ImGui sets WantCaptureKeyboard while a control is in use, but only from the next frame on.
+// IsAnyItemActive also covers the frame a slider or number box was just clicked, because
+// this is asked after the panel is built.
+bool uiHasKeyboard() {
+  return ImGui::GetIO().WantCaptureKeyboard || ImGui::IsAnyItemActive();
 }
 
 

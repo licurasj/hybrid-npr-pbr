@@ -41,7 +41,7 @@ const float MIN_WINDOW_HEIGHT = 200.0f;
 // Values changed by the control panel
 Settings settings;
 
-// The orbit camera
+// The camera, in orbit or fly mode
 Camera camera;
 
 // Shader folder that CMake passes in as SHADER_DIR
@@ -114,6 +114,10 @@ void handleMouse(GLFWwindow* window);
 // Called by GLFW when the mouse wheel turns
 void scrollCallback(GLFWwindow* window, double xOffset, double yOffset);
 
+// Keyboard input
+// Fly mode movement with W A S D, E and Q for this many seconds
+void handleFlyKeys(GLFWwindow* window, float seconds);
+
 // Shaders
 // Build the shader programs again and keep the old one of each that fails
 void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLuint& toneMapProgram,
@@ -151,7 +155,8 @@ float scrollAmount = 0.0f;
 // How fast the right mouse button turns the light, in degrees per pixel
 const float LIGHT_SPEED = 0.3f;
 
-// Left drag orbits the camera, the wheel zooms and right drag turns the light
+// Left drag orbits the camera (fly mode: looks around), the wheel zooms (fly mode: moves
+// forward and back) and right drag turns the light
 void handleMouse(GLFWwindow* window) {
   double x, y;
   glfwGetCursorPos(window, &x, &y);
@@ -167,10 +172,18 @@ void handleMouse(GLFWwindow* window) {
     return;
   }
 
-  zoomCamera(camera, scroll);
+  if (camera.mode == CAMERA_FLY) {
+    flyWheelCamera(camera, scroll);
+  } else {
+    zoomCamera(camera, scroll);
+  }
 
   if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
-    orbitCamera(camera, dx, dy);
+    if (camera.mode == CAMERA_FLY) {
+      lookAroundCamera(camera, dx, dy);
+    } else {
+      orbitCamera(camera, dx, dy);
+    }
   }
 
   // Yaw wraps around and pitch stops short of straight up or down
@@ -190,6 +203,36 @@ void handleMouse(GLFWwindow* window) {
 // The zoom happens in handleMouse, once the panel has said whether it has the mouse.
 void scrollCallback(GLFWwindow* window, double xOffset, double yOffset) {
   scrollAmount += (float)yOffset;
+}
+
+
+// Keyboard input
+
+// W A S D move forward, left, back and right along the view, E moves up and Q down
+// The keys are read by where they are on the keyboard, so other layouts work the same.
+void handleFlyKeys(GLFWwindow* window, float seconds) {
+  float right = 0.0f;
+  float up = 0.0f;
+  float forward = 0.0f;
+  if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) {
+    forward += 1.0f;
+  }
+  if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) {
+    forward -= 1.0f;
+  }
+  if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) {
+    right += 1.0f;
+  }
+  if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) {
+    right -= 1.0f;
+  }
+  if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS) {
+    up += 1.0f;
+  }
+  if (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS) {
+    up -= 1.0f;
+  }
+  flyCamera(camera, right, up, forward, seconds);
 }
 
 
@@ -518,6 +561,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   bool reloadKeyWasDown = false;
+  bool flyKeyWasDown = false;
 
   // Use the assets folder in the current folder when the source folder is not on this computer
   if (!std::filesystem::is_directory(assetFolder)) {
@@ -610,8 +654,19 @@ int main(int argc, char** argv) {
   // Without it each face is filtered on its own, and the blurry mip levels show the face edges as seams.
   glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 
+  // Time of the last frame, so fly mode moves by time and not by frames
+  // It is taken here, after everything has loaded, so the loading time does not count.
+  double lastFrameTime = glfwGetTime();
+
   while (!glfwWindowShouldClose(window)) {
     glfwPollEvents();
+
+    // Seconds since the last frame
+    // A slow frame (for example while a model loads) counts as at most 0.1 s, so the camera
+    // does not jump forward after it.
+    double now = glfwGetTime();
+    float frameTime = (float)std::min(now - lastFrameTime, 0.1);
+    lastFrameTime = now;
 
     // While the window is minimized there is nothing to draw, so wait for events
     int framebufferWidth, framebufferHeight;
@@ -672,9 +727,26 @@ int main(int argc, char** argv) {
     }
     handleMouse(window);
 
+    // The panel has the keyboard while a slider is dragged or a number is typed in,
+    // then F and the fly keys are left alone
+    bool panelHasKeys = uiHasKeyboard();
+
+    // F switches between orbit and fly mode, once per key press
+    // The key is remembered even while the panel has it, so letting go of a slider while F is
+    // held does not count as a new press.
+    bool flyKeyDown = glfwGetKey(window, GLFW_KEY_F) == GLFW_PRESS;
+    if (flyKeyDown && !flyKeyWasDown && !panelHasKeys) {
+      setCameraMode(camera, camera.mode == CAMERA_FLY ? CAMERA_ORBIT : CAMERA_FLY);
+    }
+    flyKeyWasDown = flyKeyDown;
+
+    if (camera.mode == CAMERA_FLY && !panelHasKeys) {
+      handleFlyKeys(window, frameTime);
+    }
+
     // R reloads the shaders once per key press, not every frame it is held
-    bool reloadKeyDown = !typing && glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS;
-    if (reloadKeyDown && !reloadKeyWasDown) {
+    bool reloadKeyDown = glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS;
+    if (reloadKeyDown && !reloadKeyWasDown && !typing) {
       reloadShaders(program, skyProgram, lineProgram, toneMapProgram, depthProgram, outlineProgram,
                     environment, brdfLookupTable, emptyVertexArray);
     }

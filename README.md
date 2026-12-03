@@ -9,7 +9,7 @@ pure NPR and hybrid versions of the same model side by side under a light you ca
 
 Final project for CSCI 420 Computer Graphics at the University of Southern California, Fall 2026.
 
-> **Status: early development.** The window, the control panel, an orbit camera and a test sphere
+> **Status: early development.** The window, the control panel, an orbit and fly camera and a test sphere
 > work. The sphere already uses the hybrid shader with its blend sliders and is shown as
 > PBR, Hybrid and NPR side by side. The PBR side has its real Cook-Torrance shading and the NPR
 > side its ramp diffuse and toon highlight. The PBR side is also lit by an environment image (a sky
@@ -108,16 +108,36 @@ with OpenGL 4.1" means the driver does not offer OpenGL 4.1; updating it usually
 
 | Input | Action |
 |---|---|
-| Left mouse drag | Orbit the camera around the model |
-| Mouse wheel | Zoom |
+| Left mouse drag | Orbit the camera around the model (fly mode: look around) |
+| Mouse wheel | Zoom (fly mode: move forward and back) |
 | Right mouse drag | Move the light direction |
+| `F` | Switch between orbit and fly mode |
+| `W` `A` `S` `D` | Fly mode: move forward, left, back and right |
+| `E` / `Q` | Fly mode: move up / down |
 | `R` | Reload shaders from disk (the environment lighting maps are rebuilt with them) |
 | `Esc` | Quit |
+
+**Fly camera.** Besides orbiting, the camera can fly freely through the scene. Switch with `F` or
+the Mode menu (Orbit / Fly) in the Camera section of the panel, which also lists the fly keys.
+`W` `A` `S` `D` move along where you look, `E` and `Q` move straight up and down, dragging with
+the left mouse button looks around from where you stand, and the wheel (or two-finger scroll on a
+trackpad) moves forward and back. The Fly speed slider in the Camera section sets how fast (units
+per second, default 2; every model is scaled so its longest side is 2 units, so that is about one
+model length per second), and the speed is the same at any frame rate above 10 fps (a slower frame
+counts as 0.1 s, so flying slows down there). The fly keys and `F` do nothing while you type in a
+number box or drag a slider. Switching back to orbit turns the camera to face the center of the
+scene, so orbiting and zooming work as usual from there. The camera stays where it is, unless it
+is closer than 1.5 or farther than 20 units from the center (it moves to that limit) or almost
+straight above or below it (it moves a little to the side). Flying into a solid model shows its
+inside, and with Outline on the Hybrid and NPR views fill with the outline color, because the
+outline is a slightly bigger copy of the model drawn around it. The camera stops 40 units from the
+center, so the model never disappears behind the far end of the view. Reset camera and Reset all
+go back to the start view in orbit mode.
 
 The control panel on the right shows the frame rate and OpenGL version, then from the top: the
 view mode and debug view, the Blend section with its Presets (the preset buttons and your saved
 presets, see Presets below), the blend sliders (Shadow, Diffuse, Specular, Ambient, Reflections,
-Rim, Outline, Tone mapping), the Natural blend button and, for a model file, its Materials (see Blend per material below), the model, a Reset camera button,
+Rim, Outline, Tone mapping), the Natural blend button and, for a model file, its Materials (see Blend per material below), the model, the Camera section (Orbit or Fly mode, Fly speed and Reset camera),
 the light direction and intensity, the shadows (see Shadows below), the environment (see Environment lighting
 below), exposure and the tone curve with two
 ticks (see Tone mapping below), the base color, metallic and roughness, and the NPR shading settings
