@@ -134,12 +134,13 @@ outline is a slightly bigger copy of the model drawn around it. The camera stops
 center, so the model never disappears behind the far end of the view. Reset camera and Reset all
 go back to the start view in orbit mode.
 
-The control panel on the right shows the frame rate and OpenGL version, then from the top: the
-view mode and debug view, the Blend section with its Presets (the preset buttons and your saved
-presets, see Presets below), the blend sliders (Shadow, Diffuse, Specular, Ambient, Reflections,
-Rim, Outline, Tone mapping), the Natural blend button and, for a model file, its Materials (see Blend per material below), the model, the Camera section (Orbit or Fly mode, Fly speed and Reset camera),
-the light direction and intensity, the shadows (see Shadows below), the environment (see Environment lighting
-below), exposure and the tone curve with two
+The control panel on the right shows the frame rate and OpenGL version, then from the top: the view
+mode and debug view, the Blend section with its Style buttons and its Presets (the preset buttons
+and your saved presets, see Presets below), the blend sliders (Shadow, Diffuse, Specular, Ambient,
+Reflections, Rim, Outline, Tone mapping), the Natural blend button and, for a model file, its
+Materials (see Blend per material below), the model, the Camera section (Orbit or Fly mode, Fly
+speed and Reset camera), the light direction and intensity, the shadows (see Shadows below), the
+environment (see Environment lighting below), exposure and the tone curve with two
 ticks (see Tone mapping below), the base color, metallic and roughness, and the NPR shading settings
 (see below). Controls marked "(PBR)", the environment Method and Metallic, are mainly for the PBR
 side: Method only changes PBR (and with Simple, Natural blend mixes the reflections as usual), and Metallic also
@@ -201,7 +202,8 @@ The window opens maximized.
 Every section of the panel starts closed when the viewer starts; click its header to open it.
 Inside a section, each part (such as Presets, Normal maps and Materials in the Blend section, or
 Ramp and Highlight in NPR shading) has its own heading in a slightly darker, lower box with a fold
-arrow, and a part inside a part is moved in one step. In the Blend section the parts start closed.
+arrow, and a part inside a part is moved in one step. In the Blend section the parts start
+closed, except Style.
 In NPR shading the main switch of a part stays just under its heading, so you can flip it even while
 the part is folded, and the finer settings fold away below it. Band colors on sits inside the Ramp
 part: it shows while Ramp is open, also when Band colors is folded. Ramp, Shadow, Highlight, Reflections
@@ -211,20 +213,44 @@ also when you switch models.
 
 ### Presets
 
-There are two rows of preset buttons. The **Toon style** row at the top of the NPR shading section sets every NPR shading setting
-and nothing else: "Soft toon" is the default look (two bands, fill light from the sky),
-"Classic toon" uses three bands, the sky's fill light in bands and a highlight dimmed by the band
-it falls in, and "Cool to warm" uses three bands colored from a cool blue shadow to a warm lit
-side. All three put the rim light settings back to their defaults (rim off), turn Band colors,
-Toon shadow and Highlight on, and leave the outline, Toon reflections, the Natural blend ticks and their Softness, Toon normal maps
-and NPR uses tone mapping as they are. The **Mix** row in the Presets part at the top of the Blend section sets the blend sliders and nothing else: "Toon shading, real shine",
-"Real shading, toon highlight", "Half and half" (the default) and "Toon light, real sky" (toon light from the sun, physical
-fill and reflections from the sky). The Rim slider goes with the toon diffuse: 1 in the two toon
-mixes, 0 in "Real shading, toon highlight" and 0.5 in "Half and half". The mixes leave the
-Outline slider as it is. Any
-style goes with any mix, and the light, environment, material and everything else stay as they
-are. Hover a button to see what it does; the reset arrows then show what it changed. The buttons
-wrap onto more lines when the panel is narrow.
+The **Style** part at the top of the Blend section (open at start, right above Presets) has five
+buttons. Each one sets a whole look in one click: the settings it owns come out the same whatever
+you had before (what it leaves alone, such as the view mode or a debug view, stays as it was):
+
+| Style | How it blends | Modelled on |
+|---|---|---|
+| Anime cel | Full toon: every blend slider at 1, so Hybrid looks like NPR. Hard two-tone shadow, thin colored line | Guilty Gear Xrd |
+| Soft illustration | Mixed: half-toon shadow and ambient, softened diffuse, real highlights and reflections, toon rim | Team Fortress 2 |
+| Comic | Full toon: every blend slider at 1, so Hybrid looks like NPR. Deep black shadows, thick black line | the Spider-Verse films |
+| Real with toon accents | Mostly realistic: only the highlight and the rim come from toon | our own look |
+| Test1 | Toon light and shadow with mostly real highlights and reflections, softened by Natural blend | the PBR and toon mix of Arknights: Endfield (Own blend per material gives the full look) |
+
+A Style sets everything a saved preset holds (all of NPR shading with the outline and Toon
+reflections, all seven blend sliders and Tone mapping, the Natural blend ticks and their Softness,
+Toon normal maps and NPR uses tone mapping), plus the tone curve, exposure and the sky (Partly
+cloudy, Rotation 0, Intensity 1, Sky as background). It leaves the light, the shadows, the view
+mode and debug view, the camera, the model, the sphere material, Realistic normal maps, Normal
+strength and the environment Method alone. Materials with their own blend or outline (see Blend
+per material below) keep theirs, so "Hybrid looks like NPR" holds for the materials that follow
+the model-wide blend. The button of the Style whose values are all still in place is drawn in blue;
+change any of them and the highlight goes away, set it back and it returns. The reset arrows and
+Reset all still go back to the program defaults, not to the last Style.
+
+Below that there are two more rows of preset buttons. The **Toon style** row at the top of the NPR
+shading section sets every NPR shading setting and nothing else: "Soft toon" is the default look
+(two bands, fill light from the sky), "Classic toon" uses three bands, the sky's fill light in bands
+and a highlight dimmed by the band it falls in, and "Cool to warm" uses three bands colored from a
+cool blue shadow to a warm lit side. All three put the rim light settings back to their defaults
+(rim off), turn Band colors, Toon shadow and Highlight on, and leave the outline, Toon reflections,
+the Natural blend ticks and their Softness, Toon normal maps and NPR uses tone mapping as they are.
+The **Mix** row in the Presets part at the top of the Blend section sets the blend sliders and
+nothing else: "Toon shading, real shine", "Real shading, toon highlight", "Half and half" (the
+default) and "Toon light, real sky" (toon light from the sun, physical fill and reflections from the
+sky). The Rim slider goes with the toon diffuse: 1 in the two toon mixes, 0 in "Real shading, toon
+highlight" and 0.5 in "Half and half". The mixes leave the Outline slider as it is. Any toon style
+(from the Toon style row) goes with any mix (from the Mix row), and the light, environment, material
+and everything else stay as they are. Hover a button to see what it does; the reset arrows then show
+what it changed. The buttons wrap onto more lines when the panel is narrow.
 
 Under the Mix row you can keep your own looks. Type a name (up to 32 bytes: 32 English letters, fewer in scripts such as Chinese, where a letter takes 3) in the box and
 click **Save current** (or press Enter): this saves the NPR shading settings and the blend sliders

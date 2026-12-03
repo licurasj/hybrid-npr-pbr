@@ -90,6 +90,166 @@ const MixPreset MIX_PRESETS[MIX_PRESET_COUNT] = {
 };
 
 
+// Styles
+// The values follow the order of the fields in StylePreset, the NPR shading in the order of
+// ToonStylePreset. Picked by eye on the sphere, the sphere grid and FlightHelmet, all with the
+// partly cloudy sky so the looks are easy to compare. Every style keeps Toon normal maps on and
+// the Natural blend Softness at its default. The panel wraps the tips to the tooltip width.
+const StylePreset STYLE_PRESETS[STYLE_PRESET_COUNT] = {
+  {
+    "Anime cel",
+    "Full toon: every blend slider at 1, so Hybrid looks like NPR. "
+    "Hard two-tone shadow, thin colored line.",
+    "Modelled on the Guilty Gear Xrd art style.",
+    {
+      nullptr, nullptr,
+      0,                                // rampChoice: two bands
+      0.55f, 0.6f, 1.0f,                // two bands: edge, dark, lit
+      0.55f, 0.70f, 0.25f, 0.6f, 1.0f,  // three bands: first edge, second edge, dark, middle, lit
+      glm::vec3(0.80f, 0.70f, 0.90f),   // two-band dark color: light violet
+      WHITE,                            // two-band lit color
+      WHITE, WHITE, WHITE,              // three-band colors: dark, middle, lit
+      true,                             // bandColorsOn
+      true, 0.5f,                       // shadow: toon shadow on, threshold
+      true, 0.7f, 1.0f, true,           // highlight: on, threshold, strength, follows ramp
+      TOON_AMBIENT_FLAT,                // toonAmbient
+      glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
+      true,                             // ambientTakesBandColors
+      true, WHITE, 0.12f, 0.5f, true,   // rim: on, color, width, strength, lit side only (thin)
+      false,                            // rim uses normal maps
+    },
+    TOON_REFLECTIONS_OFF, 0.75f, false,                   // toon reflections: menu, share, edges
+    true, glm::vec3(0.15f, 0.10f, 0.20f), 1.0f,           // outline: on, color, width
+    { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }, 1.0f,   // blend sliders, tone mapping
+    { false, false, false, false, false, false, false },  // Natural blend ticks
+    { 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f },  // Natural blend Softness
+    true, true,                                           // toon normal maps, NPR uses tone mapping
+    0, 1.0f, 0,                                           // tone curve Off, exposure, partly cloudy
+  },
+  {
+    "Soft illustration",
+    "Mixed: half-toon shadow and ambient, softened diffuse, real highlights and reflections, "
+    "toon rim.",
+    "Modelled on Team Fortress 2.",
+    {
+      nullptr, nullptr,
+      1,                                // rampChoice: three bands
+      0.55f, 0.3f, 1.0f,                // two bands: edge, dark, lit
+      0.55f, 0.70f, 0.35f, 0.7f, 1.0f,  // three bands: first edge, second edge, dark, middle, lit
+      WHITE, WHITE,                     // two-band colors: dark, lit
+      glm::vec3(0.47f, 0.55f, 0.84f),   // three-band dark color: cool blue
+      glm::vec3(0.88f, 0.84f, 0.90f),   // three-band middle color: between the two
+      glm::vec3(1.0f, 0.93f, 0.80f),    // three-band lit color: warm
+      true,                             // bandColorsOn
+      true, 0.5f,                       // shadow: toon shadow on, threshold
+      true, 0.5f, 1.0f, false,          // highlight: on, threshold, strength, follows ramp
+      TOON_AMBIENT_SKY,                 // toonAmbient
+      glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
+      true,                             // ambientTakesBandColors
+      true, WHITE, 0.2f, 0.3f, true,    // rim: on, color, width, strength, lit side only
+      false,                            // rim uses normal maps
+    },
+    TOON_REFLECTIONS_OFF, 0.75f, false,                   // toon reflections: menu, share, edges
+    false, glm::vec3(0.08f, 0.06f, 0.06f), 2.0f,          // outline: on, color, width
+    { 0.5f, 0.6f, 0.0f, 0.5f, 0.0f, 1.0f, 1.0f }, 0.5f,   // blend sliders, tone mapping
+    { false, false, false, false, false, false, false },  // Natural blend ticks
+    { 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f },  // Natural blend Softness
+    true, true,                                           // toon normal maps, NPR uses tone mapping
+    0, 1.0f, 0,                                           // tone curve Off, exposure, partly cloudy
+  },
+  {
+    "Comic",
+    "Full toon: every blend slider at 1, so Hybrid looks like NPR. "
+    "Deep black shadows, thick black line.",
+    "Modelled on the Spider-Verse films.",
+    {
+      nullptr, nullptr,
+      1,                                // rampChoice: three bands
+      0.55f, 0.3f, 1.0f,                // two bands: edge, dark, lit
+      0.50f, 0.75f, 0.1f, 0.5f, 1.0f,   // three bands: first edge, second edge, dark, middle, lit
+      WHITE, WHITE,                     // two-band colors: dark, lit
+      WHITE, WHITE, WHITE,              // three-band colors: dark, middle, lit
+      true,                             // bandColorsOn
+      true, 0.5f,                       // shadow: toon shadow on, threshold
+      true, 0.6f, 1.5f, false,          // highlight: on, threshold, strength, follows ramp
+      TOON_AMBIENT_OFF,                 // toonAmbient
+      glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
+      true,                             // ambientTakesBandColors
+      false, WHITE, 0.3f, 1.0f, true,   // rim: on, color, width, strength, lit side only
+      false,                            // rim uses normal maps
+    },
+    TOON_REFLECTIONS_STEPPED, 0.75f, false,               // toon reflections: menu, share, edges
+    true, glm::vec3(0.0f, 0.0f, 0.0f), 4.0f,              // outline: on, color, width (thick black)
+    { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }, 1.0f,   // blend sliders, tone mapping
+    { false, false, false, false, false, false, false },  // Natural blend ticks
+    { 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f },  // Natural blend Softness
+    true, true,                                           // toon normal maps, NPR uses tone mapping
+    0, 1.0f, 0,                                           // tone curve Off, exposure, partly cloudy
+  },
+  {
+    "Real with toon accents",
+    "Mostly realistic: only the highlight and the rim come from toon.",
+    "Our own look.",
+    {
+      nullptr, nullptr,
+      0,                                // rampChoice: two bands
+      0.55f, 0.3f, 1.0f,                // two bands: edge, dark, lit
+      0.55f, 0.70f, 0.25f, 0.6f, 1.0f,  // three bands: first edge, second edge, dark, middle, lit
+      WHITE, WHITE,                     // two-band colors: dark, lit
+      WHITE, WHITE, WHITE,              // three-band colors: dark, middle, lit
+      true,                             // bandColorsOn
+      true, 0.5f,                       // shadow: toon shadow on, threshold
+      true, 0.5f, 1.0f, false,          // highlight: on, threshold, strength, follows ramp
+      TOON_AMBIENT_SKY,                 // toonAmbient
+      glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
+      true,                             // ambientTakesBandColors
+      true, WHITE, 0.3f, 0.6f, true,    // rim: on, color, width, strength, lit side only
+      false,                            // rim uses normal maps
+    },
+    TOON_REFLECTIONS_OFF, 0.75f, false,                   // toon reflections: menu, share, edges
+    false, glm::vec3(0.08f, 0.06f, 0.06f), 2.0f,          // outline: on, color, width
+    { 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f }, 0.0f,   // blend sliders, tone mapping
+    { false, false, false, false, false, false, false },  // Natural blend ticks
+    { 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f },  // Natural blend Softness
+    true, true,                                           // toon normal maps, NPR uses tone mapping
+    2, 1.0f, 0,                                           // tone curve ACES fit, exposure, partly cloudy
+  },
+  {
+    "Test1",
+    "Toon light and shadow with mostly real highlights and reflections, softened by Natural "
+    "blend.",
+    "Inspired by the PBR and toon mix of Arknights: Endfield. Use Own blend per material for "
+    "the full look.",
+    {
+      nullptr, nullptr,
+      0,                                // rampChoice: two bands
+      0.5f, 0.3f, 1.0f,                 // two bands: edge, dark, lit
+      0.55f, 0.70f, 0.25f, 0.6f, 1.0f,  // three bands: first edge, second edge, dark, middle, lit
+      glm::vec3(0.80f, 0.70f, 0.68f),   // two-band dark color: warm peach gray
+      WHITE,                            // two-band lit color
+      WHITE, WHITE, WHITE,              // three-band colors: dark, middle, lit
+      true,                             // bandColorsOn
+      true, 0.5f,                       // shadow: toon shadow on, threshold
+      true, 0.6f, 0.6f, true,           // highlight: on, threshold, strength, follows ramp
+      TOON_AMBIENT_SKY,                 // toonAmbient
+      glm::vec3(0.2f, 0.2f, 0.2f),      // ambientColor
+      true,                             // ambientTakesBandColors
+      true,                             // rim on
+      glm::vec3(0.85f, 0.90f, 1.0f),    // rim color: cool white
+      0.15f, 0.4f, true,                // rim: width, strength, lit side only
+      false,                            // rim uses normal maps
+    },
+    TOON_REFLECTIONS_PLAIN, 0.5f, false,                  // toon reflections: menu, share, edges
+    true, glm::vec3(0.20f, 0.22f, 0.28f), 1.0f,           // outline: on, color, width
+    { 1.0f, 0.8f, 0.3f, 0.5f, 0.2f, 1.0f, 1.0f }, 0.3f,   // blend sliders, tone mapping
+    { false, true, true, true, true, false, false },      // Natural blend ticks
+    { 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f },  // Natural blend Softness
+    true, true,                                           // toon normal maps, NPR uses tone mapping
+    0, 1.0f, 0,                                           // tone curve Off, exposure, partly cloudy
+  },
+};
+
+
 // Copy a toon style into the settings, every NPR shading value and nothing else
 void applyToonStyle(Settings& settings, const ToonStylePreset& preset) {
   settings.rampChoice = preset.rampChoice;
@@ -135,6 +295,35 @@ void applyMix(Settings& settings, const MixPreset& preset) {
 }
 
 
+// Copy a style into the settings: every saved preset value, the tone curve, exposure and the sky
+void applyStyle(Settings& settings, const StylePreset& style) {
+  applyToonStyle(settings, style.shading);
+  settings.toonReflections = style.toonReflections;
+  settings.reflectionShare = style.reflectionShare;
+  settings.reflectionEdges = style.reflectionEdges;
+  settings.outlineOn = style.outlineOn;
+  settings.outlineColor = style.outlineColor;
+  settings.outlineWidth = style.outlineWidth;
+  for (int i = 0; i < WEIGHT_COUNT; i++) {
+    settings.weights[i] = style.weights[i];
+    settings.naturalBlend[i] = style.naturalBlend[i];
+    settings.naturalSoftness[i] = style.naturalSoftness[i];
+  }
+  settings.toneMappingWeight = style.toneMappingWeight;
+  settings.toonNormalMaps = style.toonNormalMaps;
+  settings.toonUsesToneMapping = style.toonUsesToneMapping;
+  // The tone curve, exposure and the sky are not in the saved preset list, so styleStillOn
+  // names these six itself
+  settings.toneCurve = style.toneCurve;
+  settings.exposure = style.exposure;
+  // The sky as it comes, so every style looks the same on any start
+  settings.environmentChoice = style.environmentChoice;
+  settings.environmentRotation = 0.0f;
+  settings.environmentIntensity = 1.0f;
+  settings.backgroundChoice = BACKGROUND_SKY;
+}
+
+
 // One setting of a saved preset: its name in the file, where it lives in Settings, and the range
 // a loaded value is kept in
 // Exactly one of the four pointers is set, the one that matches the kind of value. The ranges are
@@ -171,8 +360,8 @@ static const char* NATURAL_SOFTNESS_KEYS[WEIGHT_COUNT] = {
 // This list is the only place that names them: saving, loading and applying all go through it.
 // It covers the 37 values of applyToonStyle and applyMix together, plus the three toon reflections
 // settings, the three outline settings, the Outline blend slider, the seven Natural blend ticks
-// and their seven Softness values, Toon normal maps and NPR uses tone mapping, which no built-in
-// preset sets (60 in all). The weights and the Natural blend
+// and their seven Softness values, Toon normal maps and NPR uses tone mapping (60 in all).
+// Of the built-in presets only the styles set all of them. The weights and the Natural blend
 // values are arrays in Settings, so they get their own names here.
 // A file saved before a setting was added has no line for it, and the setting keeps its default
 // (toon reflections Off, or Highlight on, for example).
@@ -264,6 +453,75 @@ static void copyPresetFields(Settings& to, Settings& from) {
       *toFields[i].color = *fromFields[i].color;
     }
   }
+}
+
+
+// Whether two numbers are the same within the tolerance of the style buttons
+// 0.0005 is far below what a slider step changes, but still covers rounding.
+static bool sameNumber(float a, float b) {
+  return std::fabs(a - b) <= 0.0005f;
+}
+
+
+// What each style gives, made once with applyStyle itself on default settings
+// applyStyle sets all the saved preset values, so the defaults underneath never show through.
+// styleResultFields is the saved preset list of each result, also made once. Its pointers point
+// into styleResults, which never moves, so they stay good.
+static Settings styleResults[STYLE_PRESET_COUNT];
+static std::vector<PresetField> styleResultFields[STYLE_PRESET_COUNT];
+static bool styleResultsMade = false;
+
+
+// Whether every value applyStyle sets still has the style's value: the saved preset list, then
+// the six values the list does not have (the ones at the end of applyStyle)
+// currentFields is the saved preset list of current and wantedFields the one of wanted, so the
+// lists are not made again for every style.
+static bool styleStillOn(Settings& current, const std::vector<PresetField>& currentFields,
+                         Settings& wanted, const std::vector<PresetField>& wantedFields) {
+  for (int i = 0; i < (int)currentFields.size(); i++) {
+    const PresetField& a = currentFields[i];
+    const PresetField& b = wantedFields[i];
+    if (a.number != nullptr && !sameNumber(*a.number, *b.number)) {
+      return false;
+    }
+    if (a.choice != nullptr && *a.choice != *b.choice) {
+      return false;
+    }
+    if (a.flag != nullptr && *a.flag != *b.flag) {
+      return false;
+    }
+    if (a.color != nullptr && (!sameNumber(a.color->r, b.color->r) ||
+                               !sameNumber(a.color->g, b.color->g) ||
+                               !sameNumber(a.color->b, b.color->b))) {
+      return false;
+    }
+  }
+  return current.toneCurve == wanted.toneCurve && sameNumber(current.exposure, wanted.exposure) &&
+         current.environmentChoice == wanted.environmentChoice &&
+         sameNumber(current.environmentRotation, wanted.environmentRotation) &&
+         sameNumber(current.environmentIntensity, wanted.environmentIntensity) &&
+         current.backgroundChoice == wanted.backgroundChoice;
+}
+
+
+// The style whose values the settings still have, or -1 when none
+// The panel asks this every frame, so the style results and their lists are made only once, the
+// list of the settings once per call, and the settings are not copied.
+int matchingStyle(Settings& settings) {
+  if (!styleResultsMade) {
+    for (int i = 0; i < STYLE_PRESET_COUNT; i++) {
+      applyStyle(styleResults[i], STYLE_PRESETS[i]);
+      styleResultFields[i] = presetFields(styleResults[i]);
+    }
+    styleResultsMade = true;
+  }
+  std::vector<PresetField> settingsFields = presetFields(settings);
+  for (int i = 0; i < STYLE_PRESET_COUNT; i++) {
+    if (styleStillOn(settings, settingsFields, styleResults[i], styleResultFields[i])) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 

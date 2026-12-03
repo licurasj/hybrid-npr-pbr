@@ -2320,6 +2320,70 @@ Camera section switches; the section also has a Fly speed slider and a line list
 
 ---
 
+## Style presets (Both)
+
+**What gets done.** A "Style" part in the Blend section, right above Presets and open at start,
+with five buttons. One click sets a whole look that works on any model: everything the Style owns
+comes out the same whatever you had before. The view mode and debug view, the model, the camera and
+each material's Own blend and Own outline stay as they are, so a material with Own blend keeps its
+own mix of Hybrid and NPR.
+
+**Files.** `src/presets.h`, `src/presets.cpp`, `src/ui.cpp`. No shader change.
+
+**How.**
+
+1. **One struct per look.** `StylePreset` holds the name, the tooltip text, a whole
+   `ToonStylePreset` for the NPR shading, then Toon reflections, the outline, all seven blend
+   sliders and Tone mapping, the seven Natural blend ticks and Softness values, Toon normal maps,
+   NPR uses tone mapping, the tone curve, exposure and the environment entry. The five looks are
+   one table, `STYLE_PRESETS`, like the toon styles and mixes.
+2. **Nothing left over.** `applyStyle` calls `applyToonStyle`, then copies every other value, so
+   it sets all 60 values a saved preset holds plus the tone curve, exposure and sky (rotation 0,
+   intensity 1, Sky as background). Because every value is set, pressing the same button twice
+   gives exactly the same picture.
+3. **Highlight.** `matchingStyle` returns the Style whose values are all still in place, or -1.
+   The first time it runs it applies each style once to a default `Settings` with `applyStyle`
+   itself and keeps the results, so the wanted values can never differ from what the button sets.
+   Each frame it compares the settings with those results through the saved preset list
+   (`presetFields`) and the six extra values: numbers within 0.0005, menus and ticks exactly. No
+   settings are copied per frame. The panel draws the matching button with
+   `ImGui::PushStyleColor` for `ImGuiCol_Button` (blue 37, 125, 224), `ImGuiCol_ButtonHovered` (a
+   little lighter) and `ImGuiCol_ButtonActive`, and pops the three after it.
+4. **Click on the next frame.** ImGui reports a click only while it draws that button, when the
+   buttons before it are already drawn. So a click is stored and applied at the start of the next
+   frame (`applyClickedStyle` right after `ImGui::NewFrame`); the picture and the lit button then
+   change in the same frame.
+5. **Panel.** `stylePart` is a `subPart` with `startOpen` true; the buttons go through
+   `wrappingButton`, so they wrap in a narrow panel, inside `ImGui::PushID("Style")` so they never
+   clash with the Mix or Toon style buttons. The tooltips are long, so `styleTooltip` wraps them at
+   about 22 font sizes (less in a very small window) and places them itself with
+   `ImGui::SetNextWindowPos` before `ImGui::BeginTooltip`: below the mouse, else above it, else as
+   low as fits, moved left until it fits. ImGui's own placement would rather cut a tooltip at the
+   window edge than cover the mouse, which happened in the smallest window.
+
+**The looks** (W = the seven blend sliders Shadow, Diffuse, Specular, Ambient, Reflections, Rim,
+Outline; TM = Tone mapping slider; all use Partly cloudy, exposure 1, Toon normal maps and NPR uses
+tone mapping on):
+
+| Style | NPR shading | Outline | W, TM | Tone curve |
+|---|---|---|---|---|
+| Anime cel | two bands, dark 0.6 light violet, flat ambient, highlight 0.7 follows bands, thin rim 0.12 / 0.5 | on, dark violet, width 1 | all 1, 1 | Off |
+| Soft illustration | three bands from cool blue to warm, ambient from sky, highlight 0.5, rim 0.2 / 0.3 | off | 0.5 0.6 0 0.5 0 1 1, 0.5 | Off |
+| Comic | three bands, dark 0.1, highlight 0.6 strength 1.5, ambient Off, no rim, Stepped sky reflections | on, black, width 4 | all 1, 1 | Off |
+| Real with toon accents | default bands, rim 0.3 / 0.6 | off | 0 0 1 0 0 1 1, 0 | ACES fit |
+| Test1 | two bands, edge 0.5, dark 0.3 warm peach gray, highlight 0.6 / 0.6 follows bands, cool white rim 0.15 / 0.4, Plain sky reflections share 0.5 | on, blue gray, width 1 | 1 0.8 0.3 0.5 0.2 1 1, 0.3, Natural blend on Diffuse to Reflections | Off |
+
+**Checks.** With no Style clicked the picture is the same as before this part, pixel for pixel, in
+every view mode and a few debug views, with and without shadows. Each Style gives the same
+picture from the defaults, from every other Style and from a messed-up panel, as long as the
+settings it leaves alone (light, camera, view, Own blend materials) are the same, and a second
+click changes nothing. The light,
+shadows, view, camera, model and material values stay exactly as they were. The reset arrows,
+Reset all, the Toon style and Mix buttons and saved presets work as before; resets go to the
+program defaults.
+
+---
+
 ## Sources
 
 - LearnOpenGL, the PBR chapters (theory, lighting, IBL) and the shadow mapping chapter, for the

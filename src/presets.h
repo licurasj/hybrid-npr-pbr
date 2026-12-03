@@ -7,10 +7,10 @@
 
 #include "settings.h"
 
-// Built-in presets, shown as two rows of buttons in the Presets section of the panel
-// A toon style sets the NPR shading settings and a mix sets the blend sliders, so any style can
-// be combined with any mix. Each preset sets every value of its row and nothing else, so pressing
-// it twice or after a restart gives the same values for that row.
+// Built-in presets: toon styles, mixes and whole-look styles (see StylePreset below)
+// A toon style sets the NPR shading settings and a mix sets the blend sliders, so any toon style
+// can be combined with any mix. Each preset sets every value it covers and nothing else, so
+// pressing it twice or after a restart gives the same values.
 
 // One toon style: every setting of the NPR shading section except the toon reflections, which
 // stay as they are (Toon normal maps and NPR uses tone mapping, in other sections, stay too)
@@ -66,17 +66,62 @@ struct MixPreset {
   float toneMappingWeight;
 };
 
+// One style: a whole look in one click, shown in the Style part above the Presets of the Blend
+// section. It sets every value a saved preset holds (see below), plus the tone curve, exposure and
+// the sky, so nothing is left over from the look before. It leaves the light, the shadows, the
+// view, the model, the camera, the sphere material, Realistic normal maps, Normal strength, the
+// environment method and each material's Own blend and Own outline as they are.
+struct StylePreset {
+  const char* name;
+  // What it looks like and how it blends, then what it is modelled on
+  const char* tip;
+  const char* inspiration;
+  // Every NPR shading value, set with applyToonStyle (its name and tip are not used here)
+  ToonStylePreset shading;
+  // Toon reflections: menu, share, edges reflect more
+  int toonReflections;
+  float reflectionShare;
+  bool reflectionEdges;
+  // Outline: on, color (sRGB), width
+  bool outlineOn;
+  glm::vec3 outlineColor;
+  float outlineWidth;
+  // All seven blend sliders (Outline too) and the Tone mapping slider
+  float weights[WEIGHT_COUNT];
+  float toneMappingWeight;
+  // Natural blend tick and Softness of each blend slider
+  bool naturalBlend[WEIGHT_COUNT];
+  float naturalSoftness[WEIGHT_COUNT];
+  bool toonNormalMaps;
+  bool toonUsesToneMapping;
+  // Tone curve (0 Off, 1 Reinhard, 2 ACES fit), exposure and the environment menu entry
+  int toneCurve;
+  float exposure;
+  int environmentChoice;
+};
+
 const int TOON_STYLE_PRESET_COUNT = 3;
 const int MIX_PRESET_COUNT = 4;
+const int STYLE_PRESET_COUNT = 5;
 
 extern const ToonStylePreset TOON_STYLE_PRESETS[TOON_STYLE_PRESET_COUNT];
 extern const MixPreset MIX_PRESETS[MIX_PRESET_COUNT];
+extern const StylePreset STYLE_PRESETS[STYLE_PRESET_COUNT];
 
 // Copy a toon style into the settings, every NPR shading value and nothing else
 void applyToonStyle(Settings& settings, const ToonStylePreset& preset);
 
 // Copy a mix into the settings, the first six blend sliders and Tone mapping, nothing else
 void applyMix(Settings& settings, const MixPreset& preset);
+
+// Copy a style into the settings: every saved preset value, the tone curve, exposure and the sky
+// (rotation 0, intensity 1, Sky behind the model)
+void applyStyle(Settings& settings, const StylePreset& style);
+
+// The style whose values the settings still have (every value applyStyle sets), or -1 when none,
+// so the panel can light its button. Numbers count as the same within a small tolerance, menus and
+// ticks must be exactly the same. The settings are only read.
+int matchingStyle(Settings& settings);
 
 
 // Saved presets, made with the Save current button and kept in a text file

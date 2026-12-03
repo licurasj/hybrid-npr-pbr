@@ -303,6 +303,7 @@ static void colorBox(const char* label, glm::vec3* value) {
 // Button of a preset row, put next to the button before it while it still fits in the panel
 // When it does not fit, it starts a new line, so the rows wrap in a narrow or scaled panel.
 // first is true for the first button of a row, which always starts on its own line.
+// tip can be nullptr when the caller shows its own tooltip.
 static bool wrappingButton(const char* label, const char* tip, bool first) {
   ImGuiStyle& style = ImGui::GetStyle();
   float width = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.0f;
@@ -315,7 +316,9 @@ static bool wrappingButton(const char* label, const char* tip, bool first) {
     }
   }
   bool clicked = ImGui::Button(label);
-  ImGui::SetItemTooltip("%s", tip);
+  if (tip != nullptr) {
+    ImGui::SetItemTooltip("%s", tip);
+  }
   return clicked;
 }
 
@@ -939,6 +942,97 @@ static void toonStyleRow(Settings& settings) {
 }
 
 
+// Tooltip of a Style button, shown while the mouse rests on the button drawn last
+// The text is long, so it is wrapped and placed here. Where it does not fit next to the mouse
+// (in a small window), ImGui would cut it at the window edge rather than cover the mouse. Here
+// it goes below the mouse, else above it, else as low as it fits, and moves left until it fits.
+static void styleTooltip(const StylePreset& style) {
+  if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+    return;
+  }
+  char text[512];
+  std::snprintf(text, sizeof(text),
+                "%s\n%s\nAlso sets the tone curve and the sky.\nMaterials with Own blend keep theirs.",
+                style.tip, style.inspiration);
+
+  // About 45 letters a line, narrower when the window is smaller than that
+  ImGuiStyle& look = ImGui::GetStyle();
+  ImVec2 display = ImGui::GetIO().DisplaySize;
+  float wrapWidth = std::fmin(ImGui::GetFontSize() * 22.0f,
+                              display.x - look.WindowPadding.x * 2.0f);
+  ImVec2 size = ImGui::CalcTextSize(text, nullptr, false, wrapWidth);
+  size.x += look.WindowPadding.x * 2.0f;
+  size.y += look.WindowPadding.y * 2.0f;
+
+  // Room for the mouse pointer between the pointer and the tooltip
+  float gap = ImGui::GetFontSize() * 1.5f;
+  ImVec2 mouse = ImGui::GetMousePos();
+  ImVec2 pos = ImVec2(mouse.x + gap * 0.5f, mouse.y + gap);
+  if (pos.y + size.y > display.y) {
+    pos.y = mouse.y - gap * 0.5f - size.y;
+  }
+  if (pos.y < 0.0f) {
+    pos.y = display.y - size.y;
+  }
+  pos.x = std::fmax(std::fmin(pos.x, display.x - size.x), 0.0f);
+  pos.y = std::fmax(pos.y, 0.0f);
+
+  ImGui::SetNextWindowPos(pos);
+  ImGui::BeginTooltip();
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrapWidth);
+  ImGui::TextUnformatted(text);
+  ImGui::PopTextWrapPos();
+  ImGui::EndTooltip();
+}
+
+
+// The Style button clicked in the frame before, or -1
+// ImGui only reports a click while drawing that button, after the buttons before it are already
+// drawn. So the click is applied at the start of the next frame, and the picture and the lit
+// button change in the same frame.
+static int clickedStyle = -1;
+
+
+// Apply the Style button clicked in the frame before, if any
+static void applyClickedStyle(Settings& settings) {
+  if (clickedStyle >= 0) {
+    applyStyle(settings, STYLE_PRESETS[clickedStyle]);
+    clickedStyle = -1;
+  }
+}
+
+
+// The Style part of the Blend section, above the Presets part: one button per whole look
+// The button of the style whose values all still match is lit in blue, so the panel
+// shows which look is on until a setting is changed. See presets.cpp for the values.
+static void stylePart(Settings& settings) {
+  if (!subPart("Style###blendStyle", true)) {
+    return;
+  }
+  int lit = matchingStyle(settings);
+  for (int i = 0; i < STYLE_PRESET_COUNT; i++) {
+    const StylePreset& style = STYLE_PRESETS[i];
+    if (i == lit) {
+      // Blue (37, 125, 224), a little lighter under the mouse
+      ImVec4 blue = ImVec4(37.0f / 255.0f, 125.0f / 255.0f, 224.0f / 255.0f, 1.0f);
+      ImVec4 lighter = ImVec4(64.0f / 255.0f, 145.0f / 255.0f, 235.0f / 255.0f, 1.0f);
+      ImGui::PushStyleColor(ImGuiCol_Button, blue);
+      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, lighter);
+      ImGui::PushStyleColor(ImGuiCol_ButtonActive, blue);
+    }
+    ImGui::PushID("Style");
+    if (wrappingButton(style.name, nullptr, i == 0)) {
+      clickedStyle = i;
+    }
+    styleTooltip(style);
+    ImGui::PopID();
+    if (i == lit) {
+      ImGui::PopStyleColor(3);
+    }
+  }
+}
+
+
 // The Presets part of the Blend section: the mixes and the saved presets
 // A mix sets the blend sliders and goes with any toon style (at the top of the NPR shading
 // section). A saved preset holds the blend sliders, the NPR shading and Tone mapping together.
@@ -1359,6 +1453,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   ImGui_ImplGlfw_NewFrame();
   ImGui::NewFrame();
   clearMaterialsOnModelSwitch(settings);
+  applyClickedStyle(settings);
 
   // The panel fills the right side of the window from top to bottom
   // and the scene is drawn in the space to its left.
@@ -1457,7 +1552,8 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   }
   bool materialsShown = false;
   if (open) {
-    // Presets first, then the model-wide sliders and Normal maps, then the Materials part
+    // Style and Presets first, then the model-wide sliders and Normal maps, then the Materials part
+    stylePart(settings);
     presetsPart(settings);
 
     // Natural blend, one tick per blend slider: the button shows or hides the ticks, and its
