@@ -516,7 +516,9 @@ static bool nprChanged(const Settings& s, const Settings& d) {
          s.rimLitSideOnly != d.rimLitSideOnly || s.rimUsesNormalMaps != d.rimUsesNormalMaps ||
          s.toonReflections != d.toonReflections ||
          sliderChanged(s.reflectionShare, d.reflectionShare, VALUE_FORMAT) ||
-         s.reflectionEdges != d.reflectionEdges;
+         s.reflectionEdges != d.reflectionEdges ||
+         s.outlineOn != d.outlineOn || colorChanged(s.outlineColor, d.outlineColor) ||
+         sliderChanged(s.outlineWidth, d.outlineWidth, VALUE_FORMAT);
 }
 
 static bool blendChanged(const Settings& s, const Settings& d) {
@@ -621,6 +623,9 @@ static void resetNpr(Settings& s, const Settings& d) {
   s.toonReflections = d.toonReflections;
   s.reflectionShare = d.reflectionShare;
   s.reflectionEdges = d.reflectionEdges;
+  s.outlineOn = d.outlineOn;
+  s.outlineColor = d.outlineColor;
+  s.outlineWidth = d.outlineWidth;
 }
 
 static void resetBlend(Settings& s, const Settings& d) {
@@ -693,7 +698,7 @@ void loadSavedPresetList(const std::string& path) {
 
 // Save the NPR shading and blend settings under the name in the given name box
 // A preset with the same name is replaced, so saving under the same name again updates it.
-// With a material, its six blend sliders are saved in place of the model-wide ones.
+// With a material, its seven blend sliders are saved in place of the model-wide ones.
 static void saveCurrentPreset(const Settings& settings, char* nameBox, const MaterialBlend* material) {
   // The name without the spaces around it
   std::string name = nameBox;
@@ -785,6 +790,10 @@ static const char* const NATURAL_TICK_TIPS[WEIGHT_COUNT] = {
   "Natural blend for Rim: the rim's edge goes from soft to sharp and its reach grows\n"
   "as the slider moves toward NPR.\n"
   "Greyed out until Rim on is ticked in NPR shading",
+  "Natural blend for Outline: the line keeps its full width and fades in\n"
+  "as the slider moves toward NPR, instead of getting thinner.\n"
+  "It has no Softness, the fade is its softening.\n"
+  "Greyed out until Outline on is ticked in NPR shading",
 };
 
 // Text size of the Softness rows under the blend rows, as a share of the panel's text size
@@ -812,11 +821,14 @@ static void blendRow(const char* label, int i, Settings& settings, const Setting
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding.x, padding.y * 0.5f));
     // The smaller text makes the number box narrower, so the bar gets that room back
     ImGui::PushItemWidth(ImGui::CalcItemWidth() - boxWidth + numberBoxWidth());
+    // The outline has no toon edges to soften (it fades instead), so its Softness is greyed out
+    ImGui::BeginDisabled(i == WEIGHT_OUTLINE);
     sliderWithBox("Softness", &settings.naturalSoftness[i], defaults.naturalSoftness[i], 0.0f, 0.5f,
                   VALUE_FORMAT,
                   "Extra softness of this term's toon edges at weight 0 with Natural blend.\n"
                   "It shrinks to none as the slider reaches NPR.\n"
                   "0 keeps the usual edge width, 0.5 hides most bands until about 0.75");
+    ImGui::EndDisabled();
     ImGui::PopItemWidth();
     ImGui::PopStyleVar();
     ImGui::PopFont();
@@ -829,9 +841,10 @@ static void blendRow(const char* label, int i, Settings& settings, const Setting
 // The saved presets: one button each, a Delete item on right-click, and a name box with a Save
 // current button
 // With material set to nullptr this is the model-wide list: a button sets the NPR shading, the
-// six blend sliders and the Tone mapping slider, and Save current saves the current settings.
-// With a material it is the same list for that material: a button sets only the material's six
-// blend sliders (and ticks Own blend), and Save current saves the material's six sliders with the
+// seven blend sliders and the Tone mapping slider, and Save current saves the current settings.
+// With a material it is the same list for that material: a button sets only the material's first
+// six blend sliders (and ticks Own blend; like the mixes it leaves Outline as it is), and Save
+// current saves the material's seven sliders with the
 // current model-wide NPR shading and Tone mapping, so the file stays the same kind of file.
 static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
   ImGui::PushID(material == nullptr ? "Model presets" : "Material presets");
@@ -839,7 +852,7 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
   const char* buttonTip = (material == nullptr)
       ? "Sets the NPR shading and the blend sliders\n"
         "(with Toon normal maps and NPR uses tone mapping)\nRight-click to delete"
-      : "Sets this material's six blend sliders only\nRight-click to delete";
+      : "Sets this material's blend sliders only (not Outline)\nRight-click to delete";
 
   // The caption only shows once there is something under it
   if (!savedPresets.empty()) {
@@ -857,7 +870,7 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
       } else {
         material->own = true;
         material->kept = true;
-        for (int w = 0; w < WEIGHT_COUNT; w++) {
+        for (int w = 0; w < WEIGHT_OUTLINE; w++) {
           material->weights[w] = savedPresets[i].values.weights[w];
         }
       }
@@ -899,7 +912,7 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
   ImGui::SetItemTooltip(material == nullptr
       ? "Save the NPR shading and the blend sliders under this name\n"
         "(with Toon normal maps and NPR uses tone mapping)"
-      : "Save this material's six blend sliders under this name\n"
+      : "Save this material's blend sliders under this name\n"
         "(with the model-wide NPR shading and Tone mapping, so it works above too)");
   if (!savedPresetsMessage.empty()) {
     ImGui::TextWrapped("%s", savedPresetsMessage.c_str());
@@ -975,20 +988,21 @@ static void clearMaterialsOnModelSwitch(const Settings& settings) {
   }
 }
 
-// Whether any material in this list uses its own blend values
-static bool anyOwnBlend(const std::vector<MaterialBlend>& blends) {
+// Whether any material in this list uses its own blend values or its own outline, or keeps
+// such values from before for its next tick
+static bool anyOwnValues(const std::vector<MaterialBlend>& blends) {
   for (const MaterialBlend& blend : blends) {
-    if (blend.own) {
+    if (blend.own || blend.ownOutline || blend.kept || blend.outlineKept) {
       return true;
     }
   }
   return false;
 }
 
-// Whether any material of any model file uses its own blend values
-static bool anyOwnBlend(const Settings& settings) {
+// Whether any material of any model file uses or keeps its own blend values or its own outline
+static bool anyOwnValues(const Settings& settings) {
   for (const auto& entry : settings.materialBlends) {
-    if (anyOwnBlend(entry.second)) {
+    if (anyOwnValues(entry.second)) {
       return true;
     }
   }
@@ -1007,14 +1021,16 @@ static std::vector<MaterialBlend>* shownMaterialBlends(Settings& settings) {
   return &found->second;
 }
 
-// Put every material of the shown model back on the model-wide sliders
-// Their kept values are forgotten too, so the next tick starts from the model-wide sliders again.
+// Put every material of the shown model back on the model-wide sliders and the common outline
+// Their kept values are forgotten too, so the next tick starts from the model-wide values again.
 static void resetShownMaterials(Settings& settings) {
   std::vector<MaterialBlend>* blends = shownMaterialBlends(settings);
   if (blends != nullptr) {
     for (MaterialBlend& blend : *blends) {
       blend.own = false;
       blend.kept = false;
+      blend.ownOutline = false;
+      blend.outlineKept = false;
     }
   }
 }
@@ -1028,6 +1044,17 @@ static void ownBlendClicked(MaterialBlend& blend, const Settings& settings) {
       blend.weights[i] = settings.weights[i];
     }
     blend.kept = true;
+  }
+}
+
+// Called when a material's Own outline tick has just been clicked
+// Like Own blend: the first tick copies the common outline color and starts at the common width
+// (factor 1), so nothing jumps; a later tick finds the values kept from before.
+static void ownOutlineClicked(MaterialBlend& blend, const Settings& settings) {
+  if (blend.ownOutline && !blend.outlineKept) {
+    blend.outlineColor = settings.outlineColor;
+    blend.outlineWidthFactor = 1.0f;
+    blend.outlineKept = true;
   }
 }
 
@@ -1115,12 +1142,13 @@ static bool materialsPart(Settings& settings, const Model& model) {
                            sizeof(materialFilter));
   ImGui::SetItemTooltip("Shows only the materials whose number or name has this text");
   ImGui::SameLine();
-  ImGui::BeginDisabled(!anyOwnBlend(blends));
+  ImGui::BeginDisabled(!anyOwnValues(blends));
   if (ImGui::Button("Reset all##materials")) {
     resetShownMaterials(settings);
   }
   ImGui::EndDisabled();
-  ImGui::SetItemTooltip("Put every material of this model back on the sliders above");
+  ImGui::SetItemTooltip("Put every material of this model back on the sliders above\n"
+                        "and on the common outline, and forget their kept values");
 
   // About six rows tall; a longer list scrolls
   // The ticks get no frame padding, so each row is only one text line high.
@@ -1183,31 +1211,44 @@ static bool materialsPart(Settings& settings, const Model& model) {
   ImGui::SetItemTooltip("Ticked: the Hybrid view draws this material with its own sliders below.\n"
                         "Not ticked: it follows the model-wide sliders above; its own values\n"
                         "are kept and come back with the next tick.");
-  // Reset (only while ticked) and Flash selected at the right end of the same row
+  // Reset (only while a tick is on) and Flash selected at the right end of the same row
   const char* pickedResetText = "Reset";
   const char* flashText = "Flash selected";
   float pickedResetWidth = ImGui::CalcTextSize(pickedResetText).x + style.FramePadding.x * 2.0f;
   float flashWidth = ImGui::CalcTextSize(flashText).x + style.FramePadding.x * 2.0f;
   float rowEnd = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-  if (blend.own) {
-    // Whether any of the six differs from the model-wide slider, as the reset arrows test it
+  if (blend.own || blend.ownOutline) {
+    // Whether any of its own values differs from the model-wide one, as the reset arrows test it
     bool differsFromModel = false;
     for (int i = 0; i < WEIGHT_COUNT; i++) {
-      if (sliderChanged(blend.weights[i], settings.weights[i], VALUE_FORMAT)) {
+      if (blend.own && sliderChanged(blend.weights[i], settings.weights[i], VALUE_FORMAT)) {
         differsFromModel = true;
       }
+    }
+    if (blend.ownOutline && (colorChanged(blend.outlineColor, settings.outlineColor) ||
+                             sliderChanged(blend.outlineWidthFactor, 1.0f, VALUE_FORMAT))) {
+      differsFromModel = true;
     }
     ImGui::SameLine(rowEnd - flashWidth - style.ItemSpacing.x - pickedResetWidth);
     ImGui::BeginDisabled(!differsFromModel);
     if (ImGui::Button("Reset##picked")) {
-      // Own blend stays ticked, and the values from before are forgotten
-      for (int i = 0; i < WEIGHT_COUNT; i++) {
-        blend.weights[i] = settings.weights[i];
+      // The ticks stay as they are, and the values from before are forgotten
+      if (blend.own) {
+        for (int i = 0; i < WEIGHT_COUNT; i++) {
+          blend.weights[i] = settings.weights[i];
+        }
+        blend.kept = false;
       }
-      blend.kept = false;
+      if (blend.ownOutline) {
+        blend.outlineColor = settings.outlineColor;
+        blend.outlineWidthFactor = 1.0f;
+        blend.outlineKept = false;
+      }
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Put this material's six sliders back to the model-wide ones");
+    ImGui::SetItemTooltip("Put the ticked kinds of this material's own values back:\n"
+                          "with Own blend the sliders to the model-wide ones, with Own outline\n"
+                          "the common outline color at width factor 1");
   }
   ImGui::SameLine(rowEnd - flashWidth);
   if (ImGui::Button(flashText)) {
@@ -1215,13 +1256,51 @@ static bool materialsPart(Settings& settings, const Model& model) {
   }
   ImGui::SetItemTooltip("Tints this material pink for a moment, to see which part it is");
 
-  // The rest of the editor shows only while the material has its own values
+  // Own outline on the row under Own blend (the row above is full), greyed out while the outline
+  // is off, as it changes nothing then
+  ImGui::BeginDisabled(!settings.outlineOn);
+  if (ImGui::Checkbox("Own outline", &blend.ownOutline)) {
+    ownOutlineClicked(blend, settings);
+  }
+  ImGui::EndDisabled();
+  ImGui::SetItemTooltip("Ticked: this material's line has its own color and width below.\n"
+                        "Not ticked: it uses the common outline in NPR shading; its own\n"
+                        "values are kept and come back with the next tick.");
+  // Its own outline color and width, greyed out while the outline or the tick is off
+  // Each reset arrow goes back to the common value. A changed value is marked as the material's
+  // own, like the blend sliders below.
+  ImGui::PushID("Material outline");
+  ImGui::BeginDisabled(!settings.outlineOn || !blend.ownOutline);
+  // A material that never had its own outline shows the common color and width it really uses
+  if (!blend.ownOutline && !blend.outlineKept) {
+    blend.outlineColor = settings.outlineColor;
+    blend.outlineWidthFactor = 1.0f;
+  }
+  glm::vec3 colorBefore = blend.outlineColor;
+  float factorBefore = blend.outlineWidthFactor;
+  colorBox("Outline color", &blend.outlineColor);
+  ImGui::SetItemTooltip("Color of this material's line, shown exactly as picked");
+  resetArrow("Outline color", &blend.outlineColor, settings.outlineColor);
+  ImGui::PushItemWidth(widthForLongLabel("Tone mapping"));
+  sliderWithBox("Width factor", &blend.outlineWidthFactor, 1.0f, 0.0f, OUTLINE_WIDTH_FACTOR_MAX,
+                VALUE_FORMAT,
+                "This material's line width, times the common Width.\n"
+                "0 removes its line, 1 is the common width");
+  ImGui::PopItemWidth();
+  ImGui::EndDisabled();
+  if (blend.outlineColor != colorBefore || blend.outlineWidthFactor != factorBefore) {
+    blend.outlineKept = true;
+  }
+  ImGui::PopID();
+
+  // The rest of the editor shows only while the material has its own blend values
   if (!blend.own) {
     updateFlash(settings, picked);
     return true;
   }
 
-  // Its own Presets part: the four mixes and the saved presets, for this material's six sliders
+  // Its own Presets part: the four mixes and the saved presets, for this material's first six
+  // sliders (they leave Outline as it is)
   // only (Tone mapping and the NPR shading stay model-wide)
   // It is a part inside the Materials part, so it is one step indented
   ImGui::Indent();
@@ -1231,7 +1310,7 @@ static bool materialsPart(Settings& settings, const Model& model) {
       ImGui::PushID("Material mix");
       if (wrappingButton(MIX_PRESETS[i].name, MIX_PRESETS[i].tip, i == 0)) {
         blend.kept = true;
-        for (int w = 0; w < WEIGHT_COUNT; w++) {
+        for (int w = 0; w < WEIGHT_OUTLINE; w++) {
           blend.weights[w] = MIX_PRESETS[i].weights[w];
         }
       }
@@ -1241,10 +1320,10 @@ static bool materialsPart(Settings& settings, const Model& model) {
   }
   ImGui::Unindent();
 
-  // The six sliders; each reset arrow puts the value back to the model-wide slider
+  // The seven sliders; each reset arrow puts the value back to the model-wide slider
   const char* blendTip = "0 = PBR, 1 = NPR\nThe arrow goes back to the model-wide value";
   const char* labels[WEIGHT_COUNT] = { "Shadow", "Diffuse", "Specular", "Ambient", "Reflections",
-                                       "Rim" };
+                                       "Rim", "Outline" };
   ImGui::PushID("Material sliders");
   // The same width as the model-wide sliders, so the bars line up
   ImGui::PushItemWidth(widthForLongLabel("Tone mapping"));
@@ -1252,9 +1331,10 @@ static bool materialsPart(Settings& settings, const Model& model) {
   // still kept when Own blend is unticked and ticked again
   for (int i = 0; i < WEIGHT_COUNT; i++) {
     float before = blend.weights[i];
-    // The Shadow slider is greyed out while shadows are off and the Rim slider while the rim is
-    // off, as they change nothing then
-    ImGui::BeginDisabled((i == 0 && !settings.shadowsOn) || (i == 5 && !settings.rimOn));
+    // The Shadow slider is greyed out while shadows are off, the Rim slider while the rim is off
+    // and the Outline slider while the outline is off, as they change nothing then
+    ImGui::BeginDisabled((i == 0 && !settings.shadowsOn) || (i == 5 && !settings.rimOn) ||
+                         (i == WEIGHT_OUTLINE && !settings.outlineOn));
     sliderWithBox(labels[i], &blend.weights[i], settings.weights[i], 0.0f, 1.0f, VALUE_FORMAT,
                   blendTip);
     ImGui::EndDisabled();
@@ -1298,7 +1378,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                          environmentChanged(settings, defaults) ||
                          toneMappingChanged(settings, defaults) ||
                          materialChanged(settings, defaults) || nprChanged(settings, defaults) ||
-                         blendChanged(settings, defaults) || anyOwnBlend(settings);
+                         blendChanged(settings, defaults) || anyOwnValues(settings);
   float fps = ImGui::GetIO().Framerate;
   ImGui::AlignTextToFramePadding();
   ImGui::Text("%.0f FPS   %.2f ms per frame", fps, 1000.0f / fps);
@@ -1367,7 +1447,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   // 0 is the physical version of a term and 1 the stylized one
   // The section's arrow also puts the shown model's materials back on the model-wide sliders
   std::vector<MaterialBlend>* shownBlends = shownMaterialBlends(settings);
-  bool shownOwn = shownBlends != nullptr && anyOwnBlend(*shownBlends);
+  bool shownOwn = shownBlends != nullptr && anyOwnValues(*shownBlends);
   open = sectionHeader("Blend", blendChanged(settings, defaults) || shownOwn, &reset);
   if (reset) {
     resetBlend(settings, defaults);
@@ -1406,7 +1486,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
       naturalTicksShown = !naturalTicksShown;
     }
     ImGui::SetItemTooltip("%s", naturalTip);
-    // All: ticked while all six are on; a click ticks all six, or unticks them when all were on
+    // All: ticked while all seven are on; a click ticks all seven, or unticks them when all were on
     if (naturalTicksShown) {
       ImGui::SameLine();
       bool all = naturalOn == WEIGHT_COUNT;
@@ -1415,7 +1495,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
           settings.naturalBlend[i] = all;
         }
       }
-      ImGui::SetItemTooltip("Tick or untick Natural blend for all six blend sliders");
+      ImGui::SetItemTooltip("Tick or untick Natural blend for all seven blend sliders");
     }
 
     // Every row is sized for the longest label, so all bars line up and the reset arrows of
@@ -1468,6 +1548,13 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
              "0 = PBR, 1 = NPR\nPBR has no rim light, so toward PBR it fades out.\n"
              "Greyed out until Rim on is ticked in NPR shading.\n"
              "The ground never has a rim", tickRoom);
+    ImGui::EndDisabled();
+    // Greyed out while the outline is off, as it changes nothing then; the value is kept
+    ImGui::BeginDisabled(!settings.outlineOn);
+    blendRow("Outline", WEIGHT_OUTLINE, settings, defaults,
+             "0 = PBR, 1 = NPR\nPBR has no outline: toward PBR the line gets thinner\n"
+             "(with Natural blend it keeps its width and fades instead).\n"
+             "Greyed out until Outline on is ticked in NPR shading", tickRoom);
     ImGui::EndDisabled();
 
     // Exposure and the tone curve of the Hybrid view, between how PBR and NPR get them
@@ -1929,6 +2016,33 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                             "Off, the rim follows the smooth surface and stays a clean ring");
       resetArrow("Rim uses normal maps", &settings.rimUsesNormalMaps, defaults.rimUsesNormalMaps);
       ImGui::EndDisabled();
+      ImGui::EndDisabled();
+    }
+    ImGui::PopID();
+
+    // The outline is a dark line around the model and where one part is in front of another
+    // A part that starts closed, as the outline is off by default; the Outline on tick stays
+    // outside the fold. The ID keeps this Color and Width apart from the rim's.
+    bool outlineOpen = subPart("Outline###outline");
+    ImGui::PushID("Outline");
+    ImGui::Checkbox("Outline on", &settings.outlineOn);
+    ImGui::SetItemTooltip("A line of flat color around the model, in the NPR and Hybrid views.\n"
+                          "The Outline slider in Blend says how much of it the Hybrid view shows.\n"
+                          "The outline settings below are greyed out while this is off");
+    resetArrow("Outline on", &settings.outlineOn, defaults.outlineOn);
+    if (outlineOpen) {
+      // The rest is greyed out while the outline is off; the values are kept
+      ImGui::BeginDisabled(!settings.outlineOn);
+      colorBox("Color", &settings.outlineColor);
+      ImGui::SetItemTooltip("Color of the line, shown exactly as picked:\n"
+                            "not lit and not changed by exposure or the tone curve");
+      resetArrow("Color", &settings.outlineColor, defaults.outlineColor);
+      sliderWithBox("Width", &settings.outlineWidth, defaults.outlineWidth, 0.0f, OUTLINE_WIDTH_MAX,
+                    VALUE_FORMAT,
+                    "Width of the line in pixels, as seen at the start view\n"
+                    "in a window 1080 pixels high. It belongs to the model, so it\n"
+                    "grows when zooming in and gets thinner when zooming out.\n"
+                    "In a view narrower than tall it shrinks with the model");
       ImGui::EndDisabled();
     }
     ImGui::PopID();

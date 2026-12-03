@@ -1363,7 +1363,8 @@ showing each view's own shadow.
      All three leave the band colors they do not list white and the rim light at its defaults
      (off); Cool to warm is described under Shadow color.
 
-   - **Mix** sets the six blend sliders and the Tone mapping blend slider and nothing else
+   - **Mix** sets the six blend sliders and the Tone mapping blend slider and nothing else (the
+     Outline slider added later is left alone)
      (0 is PBR, 1 is NPR):
 
      | Mix | Shadow | Diffuse | Specular | Ambient | Reflections | Rim | Tone mapping |
@@ -1404,7 +1405,7 @@ showing each view's own shadow.
    occlusion), and Reflections only stays black in the NPR view unless Toon reflections is on
    (then it shows the metals' toon reflection).
 6. Saved presets: under the two rows, a name box and a **Save current** button save the NPR
-   shading settings, the six blend sliders and the Tone mapping slider together under one name (the same name replaces
+   shading settings, the blend sliders and the Tone mapping slider together under one name (the same name replaces
    the old one). Each saved preset becomes a button under "Saved" that sets both rows at once;
    right-click gives Delete. The list lives in `saved-presets.txt` next to the `shaders` folder
    (in the project folder when the source folder is there), read at start and written in full on
@@ -1422,7 +1423,8 @@ showing each view's own shadow.
 
    The names are the field names in `settings.h`, except the six weights: `settings.h` keeps them
    in one `weights` array, so the file names them `shadowWeight`, `diffuseWeight`, `specularWeight`,
-   `ambientWeight`, `reflectionsWeight` and `rimWeight`. Tick boxes are written `true` or `false`,
+   `ambientWeight`, `reflectionsWeight` and `rimWeight` (and `outlineWeight`
+   since the Outline, see below). Tick boxes are written `true` or `false`,
    colors as three numbers. In `presetFields` (`presets.cpp`) the settings are listed once (34 since
    the band colors and the rim light; older files without those load with the defaults) with their names and slider ranges,
    and saving, loading and applying all walk that one list, so adding a setting means adding one
@@ -1484,8 +1486,10 @@ fresh clone without touching code.
 
 ## Blend per material (Both)
 
-**What gets done.** Each material of a loaded model can have its own six blend sliders (five before
-the Rim light added a Rim weight; everything below works the same for it), so one
+**What gets done.** Each material of a loaded model can have its own blend sliders (five at first,
+six once the Rim light added a Rim weight, seven since the Outline; everything below works the same
+for them; where this section says six, read seven today, except that the material's presets
+still set only the first six), so one
 model can show, say, realistic cloth next to toon skin and hair. This is the per-term blend of the
 whole project, applied per material. A Materials part in the Blend section lists the materials
 and edits one at a time.
@@ -2093,9 +2097,11 @@ button under the sliders.
      soft sheen along the outline and widens into the full toon rim.
    - *Tone mapping*: no tick; mixing two curves per pixel is already one smooth curve.
 
-   The six ticks and six Softness values are arrays in `Settings` like the weights
-   (`naturalBlend[6]`, `naturalSoftness[6]`), sent as the uniform arrays `uNaturalBlend` and
-   `uNaturalSoftness`; the shader finds each term's place with `TERM_SHADOW` to `TERM_RIM`. The
+   The ticks and Softness values are arrays in `Settings` like the weights (six when this part was
+   built, `naturalBlend[6]`, `naturalSoftness[6]`; seven since the Outline, which adds its own tick,
+   see below), sent as the uniform arrays `uNaturalBlend` and `uNaturalSoftness`; the shader finds
+   each shading term's place with `TERM_SHADOW` to `TERM_RIM` (`TERM_OUTLINE` only keeps the
+   arrays the right size). The
    rim's growing reach runs only with the Rim tick on, and the morph only with the Reflections
    tick on. The ends stay exact: at `w = 1` the extra width is 0, and at `w = 0` the mix takes only
    the PBR term. With a tick off its `soft` is 0 and `max(width, 0)` is the width itself, so with
@@ -2106,18 +2112,18 @@ button under the sliders.
 6. **Natural blend in the panel.** Above the blend sliders, a "Natural blend" button with an arrow shows
    or hides the ticks (hidden at start; this is panel state only, a `static bool` in `ui.cpp` that
    is not saved, and the ticks keep working while hidden). Its label counts the ticks that are on,
-   for example "Natural blend (2 on)". While shown, an "All" tick next to it ticks all six, or
-   unticks them when all six were on. Both sit above the rows, so the Softness rows that appear
+   for example "Natural blend (2 on)". While shown, an "All" tick next to it ticks all of them
+   (six then, seven since the Outline), or unticks them when all were on. Both sit above the rows, so the Softness rows that appear
    below never push them down the panel. Each blend row gets a small tick at its left end
    (`blendRow` in `ui.cpp`). A ticked row shows its own Softness slider just under it, in smaller
    text (`ImGui::PushFont(nullptr, size)`) with a thinner bar and a small gap after it; its bar
    starts and ends like the blend bars. So that the bars still line up, every row of
    the block (Tone mapping too) starts one tick further right while the ticks are shown and ends
    at the same place. The Shadow tick greys out with the Shadow slider (shadows off) and the Rim
-   tick with the Rim slider (rim off). Reset Blend and Reset all put all twelve values back. Saved
+   tick with the Rim slider (rim off). Reset Blend and Reset all put all the values back. Saved
    presets keep them as `shadowNatural` ... `rimNatural` and `shadowNaturalSoftness` ...
    `rimNaturalSoftness`. An older file's single `naturalBlend` and `naturalSoftness` lines are
-   skipped quietly like other old names, so such a file loads with all six off and 0.25 (one saved
+   skipped quietly like other old names, so such a file loads with all ticks off and 0.25 (one saved
    with the old tick on loses only its natural reflections, the one thing that tick changed). The
    toon styles and the mixes leave them alone.
 
@@ -2142,6 +2148,101 @@ button under the sliders.
   morph would still run, so each term needs its own tick. The button keeps the Blend section as
   short as before until you want the ticks. Softness 0.25 keeps the toon shapes visible at weight
   0.5, while 0.5 hides most bands until about 0.75.
+
+## Outline (NPR)
+
+**What gets done.** A line of flat color around the model and wherever one part sits in front of
+another, in the NPR and Hybrid views. Off at the start, so the picture does not change until you
+tick it. One common color and width for the whole model, and any material can get its own color
+and width ("Own outline"), for example reddish brown around skin and black around cloth.
+
+**Files.** `shaders/outline.vert`, `shaders/outline.frag`, `src/renderer.cpp`, `src/renderer.h`,
+`src/settings.h`, `src/camera.h`, `src/main.cpp`, `src/presets.h`, `src/presets.cpp`, `src/ui.cpp`,
+`shaders/npr_terms.glsl` (array sizes only).
+
+**How.**
+
+1. **Inverted hull.** "Hull" means a shell around the model. After the model and the ground, and
+   before the sky, the model is drawn a second time with the outline shader, which pushes every
+   corner out along its normal:
+
+   ```glsl
+   vec4 world = uModel * vec4(position, 1.0);
+   world.xyz += worldNormal * uOutlineWidth;   // width in world units
+   ```
+
+   With `glCullFace(GL_FRONT)` only the back faces of this slightly bigger shell are drawn. The
+   model's own front hides them everywhere except just past its edge, where they show as a band:
+   the line. Parts in front of other parts get a line too, as the shell of the front part shows
+   over the part behind it. The depth test does all the work, so no extra target is needed, and
+   the 4x multisampling smooths the line like any other edge. Cut-out parts (leaves, fences)
+   leave out the pixels below the same alpha cutoff as in the lighting pass, without the edge
+   smoothing, so they match it exactly only with Smooth cut-out edges off. Culling goes back to normal afterwards.
+2. **Width rule.** The Width (0 to 8, default 2) is in pixels as seen at the start view in a
+   window 1080 pixels high. `outlineWorldWidth` turns it into world units: the scene at the
+   camera's start distance is `2 x distance x tan(field of view / 2)` high, spread over 1080
+   pixels. The shell keeps that distance in the world, so the line grows when you zoom in, gets
+   thinner when you zoom out and keeps the same share of the picture at any window size. Every
+   model is fitted to the same size, so this works the same for every model. The 1080 pixels hold
+   for a view at least as wide as it is tall. A narrower view (each strip of the three-view mode
+   in a wide window, for example) widens the vertical field of view to fit the model, so model and
+   line both get smaller in pixels: the line keeps its share of the model, not its pixel count.
+3. **Exact color.** The outline shader writes the color with alpha 0, the same mark the grid
+   uses. The tone mapping pass gives such pixels only the sRGB step, so the line shows exactly the
+   picked color: not lit, not brightened by exposure or the tone curve. The color is picked by
+   eye, so it is sRGB in the panel and turned into linear before it is sent. The outline is never
+   drawn into the shadow map, so it casts no shadow.
+4. **Hybrid weight and the fade.** Outline is the seventh blend slider, next to Rim, also in a
+   material's Own blend. PBR never draws it and NPR always draws the full line. In Hybrid the
+   weight scales the width (0 no line, 1 full width). With its Natural blend tick on, the line
+   keeps its full width and fades instead: the shader keeps it on only a share of the pixel's 4
+   samples through `gl_SampleMask`. Each sample is then either exactly the outline color or the
+   normal picture, so the color never mixes with tone-mapped light. Four samples alone would give
+   only four steps, so a 2 x 2 dither (each pixel of a 2 x 2 block rounds a little differently)
+   spreads that to 16 steps. Each pixel of the block also starts at a different sample, so the
+   kept samples take turns and the line's soft edge stays as smooth as the full line's. The
+   shader is told the real sample count of the HDR target (the driver may give more or fewer than
+   the 4 asked for), and the full line sets every bit of the mask. Its Softness row is greyed, as
+   the fade is the softening.
+5. **Per material.** In the Materials part of Blend, the picked material has an "Own outline" tick
+   under "Own blend", with Outline color and Width factor (0 to 3, default 1) under it. The first
+   tick copies the common color, so nothing jumps; 0 removes that material's line. Like Own blend,
+   the values are kept while the program runs (unticking keeps them) and are not written to a
+   file. `drawOutline` sets the color and width for each part, so a part with Own outline gets its
+   own. The material's Outline blend weight still comes from Own blend. The material's Reset, the
+   list's Reset all and the panel's Reset all cover it; everything is greyed while the outline is
+   off.
+6. **Panel and presets.** An "Outline" fold in NPR shading after Rim light, with Outline on above
+   the fold and Color and Width inside. Toon style presets and the Mix presets leave the outline
+   alone. Saved presets store the outline settings under new keys; an older file loads with the
+   defaults.
+
+**Known limits.**
+
+- Thin single-sheet parts such as leaves mostly get no line: a sheet has faces on one side only,
+  so seen from the front its shell has no back faces to show.
+- Hard-edged corners split: where a mesh has two normals at one corner (a sharp edge), the shell
+  opens a small gap there. This goes away once normals are smoothed (the "Smooth toon normals"
+  extra).
+- Below about 1.5 pixels in Hybrid (without the Natural tick), the inner lines drop out before the
+  silhouette.
+- Ribbed parts such as the helmet's hose: each rib's shell covers the next groove, so wider lines
+  merge and fill the grooves with the line color. Give such a part Own outline with a small width
+  factor, or 0 for no line there.
+
+**Choices and why** (for the slides):
+
+- **Inverted hull, not edge detection on the picture.** Unity Toon Shader, lilToon and Guilty Gear
+  Xrd all use the hull. It gives each material its own color and width for free (one setting per
+  part), costs about 0.01 ms on the helmet, and the multisampling smooths it. A screen-space line
+  (looking for jumps in depth and normals) cost 0.13 to 2.3 ms in our tests and finds leaves and
+  sharp edges better, but would need an extra image of material numbers for per-material colors.
+- **Width that belongs to the model.** The default in Unity Toon Shader and lilToon. Guilty Gear
+  keeps the line the same on screen instead; that would be one extra line of code if we ever want
+  it.
+- **Fade by samples, not see-through.** A see-through blend would mix the plain outline color with
+  tone-mapped light in one sample. Dropping samples is the same idea as the smooth cut-out edges
+  (alpha to coverage).
 
 ---
 
@@ -2186,3 +2287,6 @@ button under the sliders.
   1.0 specification (VRM Consortium) and Roystan's toon shader tutorial (`Toon.shader`), compared
   for Shadow color and Rim light: how each colors the shadow bands, treats the cast shadow and the
   ambient, and shapes, masks and colors its rim.
+- The outline pages of the Unity-Chan Toon Shader 2 manual and Unity Toon Shader docs, lilToon's
+  outline docs and code (`lil_vert_outline.hlsl`), and Arc System Works' Guilty Gear Xrd outline
+  slides, compared for the Outline: method, width unit, color and hard edges.

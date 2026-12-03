@@ -117,7 +117,7 @@ with OpenGL 4.1" means the driver does not offer OpenGL 4.1; updating it usually
 The control panel on the right shows the frame rate and OpenGL version, then from the top: the
 view mode and debug view, the Blend section with its Presets (the preset buttons and your saved
 presets, see Presets below), the blend sliders (Shadow, Diffuse, Specular, Ambient, Reflections,
-Rim, Tone mapping), the Natural blend button and, for a model file, its Materials (see Blend per material below), the model, a Reset camera button,
+Rim, Outline, Tone mapping), the Natural blend button and, for a model file, its Materials (see Blend per material below), the model, a Reset camera button,
 the light direction and intensity, the shadows (see Shadows below), the environment (see Environment lighting
 below), exposure and the tone curve with two
 ticks (see Tone mapping below), the base color, metallic and roughness, and the NPR shading settings
@@ -147,25 +147,29 @@ switch the NPR highlight or the NPR ambient off (see NPR shading below), the Spe
 slider still works: NPR then has none of that term, so toward NPR it fades out. The rim light (see
 NPR shading below) is the other way round: the PBR side has none, so the Rim slider fades it in
 toward NPR. The Rim slider is greyed out while the rim is off, and so are the rim settings in NPR
-shading. The Shadow slider mixes the soft PBR shadow with the NPR one. With Toon shadow on (under
+shading. The Outline slider says how much of the outline (see NPR shading below) the Hybrid view
+shows: at 0 there is no line, toward 1 it gets wider up to the full line. It is greyed out while
+the outline is off. The Shadow slider mixes the soft PBR shadow with the NPR one. With Toon shadow on (under
 NPR shading > Shadow), only the cast shadow's edge changes, from soft to hard: the inside of a
 shadow stays dark and the outside stays lit, so the difference is a pixel or two wide and easiest
 to see in the Shadow visibility debug view. With Toon shadow off, NPR has no cast shadows, so
 toward NPR the whole cast shadow fades out.
 
 **Natural blend** changes how a slider gets from PBR to NPR. The Natural blend button above the
-blend sliders shows or hides a small tick at the left end of each of the six blend rows; the ticks
+blend sliders shows or hides a small tick at the left end of each of the seven blend rows; the ticks
 are hidden when the viewer starts, the button says how many are on (for example "Natural blend
 (2 on)"), and they keep working while hidden. With a slider's tick on, each toon edge of that term
 goes from soft to sharp as the slider moves toward NPR, and the rim's reach grows; the PBR and NPR
 versions are still mixed, only with softer toon edges on the way. The edges are the toon shadow
 edge (Shadow), the band edges (Diffuse), the highlight edge and, with Follows ramp bands, its band
 look-up (Specular), the bands of From sky, banded and the band-color tint (Ambient), and the rim
-edge (Rim), whose reach grows from nothing to its full Width as the Rim slider goes to 1. The
+edge (Rim), whose reach grows from nothing to its full Width as the Rim slider goes to 1. With the Outline tick the line keeps its full width and fades
+instead of getting thinner (it is drawn on only part of each pixel's samples, so its color stays
+exact); its Softness is greyed out, as the fade is the softening. The
 Reflections tick works separately: a metal's realistic reflection morphs into the toon one (the
 blur, steps and color move together), but only as far as Reflection share sets; the rest stays the
-ordinary mix of the two. That needs the Prefiltered method and Look not Off. The **All** tick next to the button ticks all six, or unticks them when
-all six were on. A ticked row shows its own, smaller **Softness** slider just under it (0 to 0.5, default
+ordinary mix of the two. That needs the Prefiltered method and Look not Off. The **All** tick next to the button ticks all seven, or unticks them when
+all seven were on. A ticked row shows its own, smaller **Softness** slider just under it (0 to 0.5, default
 0.25), which sets how soft that term's edges are at weight 0: the extra softness is Softness x
 (1 - weight), so 0 keeps the usual edges and 0.5 hides most bands until about 0.75. All ticks start
 off. Both ends of each slider stay exactly PBR and NPR, Tone mapping mixes as before, and a
@@ -181,7 +185,7 @@ arrow, and a part inside a part is moved in one step. In the Blend section the p
 In NPR shading the main switch of a part stays just under its heading, so you can flip it even while
 the part is folded, and the finer settings fold away below it. Band colors on sits inside the Ramp
 part: it shows while Ramp is open, also when Band colors is folded. Ramp, Shadow, Highlight, Reflections
-and Ambient start open; Rim light starts closed, and so do Band edges, Band brightness and Band
+and Ambient start open; Rim light and Outline start closed, and so do Band edges, Band brightness and Band
 colors inside Ramp. Every part stays open or closed the way you left it while the viewer runs,
 also when you switch models.
 
@@ -192,18 +196,19 @@ and nothing else: "Soft toon" is the default look (two bands, fill light from th
 "Classic toon" uses three bands, the sky's fill light in bands and a highlight dimmed by the band
 it falls in, and "Cool to warm" uses three bands colored from a cool blue shadow to a warm lit
 side. All three put the rim light settings back to their defaults (rim off), turn Band colors,
-Toon shadow and Highlight on, and leave Toon reflections, the Natural blend ticks and their Softness, Toon normal maps
+Toon shadow and Highlight on, and leave the outline, Toon reflections, the Natural blend ticks and their Softness, Toon normal maps
 and NPR uses tone mapping as they are. The **Mix** row in the Presets part at the top of the Blend section sets the blend sliders and nothing else: "Toon shading, real shine",
 "Real shading, toon highlight", "Half and half" (the default) and "Toon light, real sky" (toon light from the sun, physical
 fill and reflections from the sky). The Rim slider goes with the toon diffuse: 1 in the two toon
-mixes, 0 in "Real shading, toon highlight" and 0.5 in "Half and half". Any
+mixes, 0 in "Real shading, toon highlight" and 0.5 in "Half and half". The mixes leave the
+Outline slider as it is. Any
 style goes with any mix, and the light, environment, material and everything else stay as they
 are. Hover a button to see what it does; the reset arrows then show what it changed. The buttons
 wrap onto more lines when the panel is narrow.
 
 Under the Mix row you can keep your own looks. Type a name (up to 32 bytes: 32 English letters, fewer in scripts such as Chinese, where a letter takes 3) in the box and
 click **Save current** (or press Enter): this saves the NPR shading settings and the blend sliders
-(with the six Natural blend ticks and their Softness values, Toon normal maps and NPR uses tone mapping) together under that name, and saving with a name that already exists replaces it. Saved presets
+(with the seven Natural blend ticks and their Softness values, Toon normal maps and NPR uses tone mapping) together under that name, and saving with a name that already exists replaces it. Saved presets
 show as buttons under "Saved"; clicking one sets what both rows set at once, and right-clicking it gives a
 Delete item. They are kept in `saved-presets.txt` in the project folder (next to `shaders/`), which
 the viewer reads when it starts and writes again in full on every save and delete. It is plain
@@ -212,7 +217,7 @@ text, one `preset <name>` line followed by one `setting value` line per setting 
 numbers are pulled into the range of their slider (a file saved before the on/off switches existed
 loads with all of them on; that also turns Toon normal maps and NPR uses tone mapping on, as such a
 file did not save them either. A file from before Natural blend had a tick per slider loads with
-all six ticks off and Softness 0.25, as its single tick is no longer read), and lines the viewer can not read are skipped
+all ticks off and Softness 0.25, as its single tick is no longer read), and lines the viewer can not read are skipped
 with a note in the panel. Because the whole file is rewritten, comments and skipped lines you added
 by hand are gone after the next save or delete. The file is not part of the repository.
 
@@ -236,24 +241,39 @@ sphere and the sphere grid have no materials list.
   switch models.
 - Click a row to pick it; the picked material also flashes pink for a moment, so you can see which
   part of the model it is (**Flash selected** under the list does the same again). Under the list,
-  **Own blend** turns that material's own values on and off. Its Presets part, its six sliders and
-  its **Reset** button only show while it is ticked. The first time you tick it, its sliders start
+  **Own blend** turns that material's own values on and off. Its Presets part and its seven
+  sliders only show while it is ticked; its **Reset** button shows while Own blend or Own outline
+  is ticked. The first time you tick it, its sliders start
   at the model-wide values, so nothing jumps. Unticking keeps its values: tick it again and they
   come back, so you can quickly compare a material with the model-wide look.
 - The picked material has its own **Presets** part with the same four mixes and the same saved
-  presets as the Blend section's Presets, but they set only this material's six sliders (Tone
-  mapping and the NPR shading are for the whole picture, so they stay model-wide). **Save current**
-  there saves a normal saved preset: its six blend sliders are this material's, everything else
+  presets as the Blend section's Presets, but they set only this material's first six sliders
+  (its Outline slider stays as it is, and Tone mapping and the NPR shading are for the whole
+  picture, so they stay model-wide). **Save current**
+  there saves a normal saved preset: its blend sliders are this material's, everything else
   is the current model-wide setting, so it also works in the Blend section's Presets.
-- The six sliders work like the model-wide ones. Their reset arrows go back to the model-wide
-  value. **Reset** next to Flash selected puts all six back to the model-wide sliders and forgets
-  the kept values; Own blend stays ticked.
-- Only the Hybrid view uses the per-material values; PBR stays fully physical and NPR fully toon.
+- The seven sliders work like the model-wide ones. Their reset arrows go back to the model-wide
+  value. **Reset** next to Flash selected puts back whatever is ticked: the seven sliders to the
+  model-wide ones with Own blend, and the outline color and width factor to the common ones with
+  Own outline. It forgets those kept values; both ticks stay as they are.
+- **Own outline**, on the row under Own blend, gives the picked material its own outline: an
+  **Outline color** and a **Width factor** (0 to 3, default 1) that multiplies the common Width
+  from NPR shading > Outline; 0 removes that material's line. The first time you tick it, the color
+  starts at the common color, so nothing jumps. It works in the NPR and Hybrid views and on its
+  own, without Own blend; the material's Outline slider (how much line Hybrid shows) comes from
+  Own blend as usual. The two controls are greyed out while Own outline is unticked, and
+  everything is greyed out while the outline is off. Their reset arrows go back to the common color
+  and factor 1. Unticking keeps the values, like Own blend. While Own outline is ticked, **Reset** also puts
+  them back to the common color and factor 1. The tick in front of a row in the list still means Own blend only.
+- Only the Hybrid view uses the per-material blend values; PBR stays fully physical and NPR fully
+  toon. Own outline shows in both the NPR and the Hybrid view.
 - The model-wide sliders, the Mix buttons and the saved presets in the Blend section's Presets only
   change the model-wide values; materials with their own values keep them.
-- **Reset all** next to the filter box unticks every material of this model and forgets their kept
-  values. The arrow on the Blend header does that too, together with the model-wide sliders, and
-  the panel's Reset all clears the per-material values of every model.
+- **Reset all** next to the filter box is there whenever a material of this model uses or keeps
+  its own values (also kept values with both ticks off). It unticks Own blend and Own outline for
+  every material of this model and forgets their kept values. The arrow on the Blend header shows
+  and does that too, together with the model-wide sliders, and the panel's Reset all clears the
+  per-material values of every model.
 - The values are kept for each model file while the viewer runs: switch to another model and back,
   and they are still there. They are not saved when you close the viewer.
 
@@ -380,6 +400,22 @@ By default the rim follows the smooth surface, so it is a clean ring even on bum
 "Rim uses normal maps" ticked (and Toon normal maps on) the bumps catch it as well, which on a
 rough surface breaks it into small specks. The ground under the model never gets a rim. Hybrid
 shows as much of it as the Rim blend slider says.
+
+The outline, under "Outline" (a part that starts folded, with Outline on shown above the fold), is
+a line of flat color around the model and wherever one part sits in front of another, in the NPR
+and Hybrid views (never in PBR). It is drawn as a slightly bigger copy of the model, of which only
+the back shows past the edge. The color is shown exactly as picked: it is not lit and not changed
+by exposure or the tone curve, and it casts no shadow. Each material can have its own color and
+width, see Blend per material above.
+
+| Control | Default | Range | What it does |
+|---|---|---|---|
+| Outline on | off | | Turns the outline on |
+| Color | near black (20, 15, 15) | | Color of the line for every material without Own outline |
+| Width | 2 | 0 to 8 | Width in pixels as seen at the start view in a window 1080 pixels high. The line belongs to the model, so it grows when you zoom in, gets thinner when you zoom out and keeps the same share of the picture at any window size. In a view narrower than it is tall (such as each strip of the three views side by side) the whole model is drawn smaller, and the line shrinks with it |
+
+Hybrid shows as much of it as the Outline blend slider says. Thin single-sheet parts such as
+leaves mostly get no line, and on meshes with hard edges the line can split at sharp corners.
 
 Toon reflections, under "Reflections", let metals reflect the sky on the NPR side. Non-metals never
 get them. The Look menu always shows, so you can turn them on quickly; the other two controls sit

@@ -49,11 +49,14 @@ void drawShadowMap(GLuint depthProgram, const ShadowMap& shadowMap, const Model&
 // The line program draws the floor grid and the axis indicator in every strip.
 // ground is the floor plane, drawn with the model's program when its tick is on, and shadowMap
 // is the depth image drawShadowMap made this frame.
-void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Model& model,
+// The outline program draws the outline around the model in the NPR and Hybrid strips while the
+// outline is on. sampleCount is the number of samples per pixel of the HDR target.
+void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, GLuint outlineProgram,
+               const Model& model,
                const Model& ground, const ShadowMap& shadowMap,
                const EnvironmentMap& environment, GLuint brdfLookupTable, const Mesh& cube,
                const LineMesh& grid, const LineMesh& axes, const Camera& camera,
-               const Settings& settings, int sceneWidth, int sceneHeight);
+               const Settings& settings, int sceneWidth, int sceneHeight, int sampleCount);
 
 // Draw the HDR picture onto the window with exposure, the tone curve and the sRGB step
 // hdrImage is the multisample HDR color texture and sampleCount its number of samples per pixel.

@@ -56,17 +56,38 @@ const float DEFAULT_NATURAL_SOFTNESS = 0.25f;
 const int SHADOW_MAP_SIZE_COUNT = 3;
 const int SHADOW_MAP_SIZES[SHADOW_MAP_SIZE_COUNT] = { 1024, 2048, 4096 };
 
-// Number of blend sliders: shadow, diffuse, specular, ambient, reflections and rim
-const int WEIGHT_COUNT = 6;
+// Number of blend sliders: shadow, diffuse, specular, ambient, reflections, rim and outline
+const int WEIGHT_COUNT = 7;
+// Place of the outline among them, the last one
+// The outline is drawn by its own pass, not by the shading, and the mixes leave it as it is.
+const int WEIGHT_OUTLINE = 6;
+
+// Outline width range and starting value, in pixels as seen at the start view in a window
+// 1080 pixels high (see outlineWorldWidth in renderer.cpp)
+const float OUTLINE_WIDTH_MAX = 8.0f;
+const float DEFAULT_OUTLINE_WIDTH = 2.0f;
+
+// Range of a material's own outline width, as a factor of the common width
+// 0 removes that material's line, 3 makes it three times as wide.
+const float OUTLINE_WIDTH_FACTOR_MAX = 3.0f;
 
 // The blend sliders of one material of a model file
-// When own is ticked the Hybrid view draws the material with these six weights instead of the
+// When own is ticked the Hybrid view draws the material with these seven weights instead of the
 // model-wide ones. The first tick copies the model-wide sliders, so nothing jumps. Unticking
 // keeps the weights (kept stays true), so ticking again brings them back.
+// Own outline works the same way, on its own: when ownOutline is ticked the material's line has
+// its own color and a width factor times the common width. The first tick copies the common
+// color, and unticking keeps both values (outlineKept stays true).
 struct MaterialBlend {
   bool own = false;
   bool kept = false;
-  float weights[WEIGHT_COUNT] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+  float weights[WEIGHT_COUNT] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+
+  bool ownOutline = false;
+  bool outlineKept = false;
+  // Picked by eye like the common outline color, so it is an sRGB value
+  glm::vec3 outlineColor = glm::vec3(0.08f, 0.06f, 0.06f);
+  float outlineWidthFactor = 1.0f;
 };
 
 // Every value the control panel can change
@@ -222,9 +243,19 @@ struct Settings {
   // Whether the share grows toward the outline, as a real metal mirrors more at grazing angles
   bool reflectionEdges = false;
 
-  // Blend weights for shadow, diffuse, specular, ambient, reflections and rim
-  // 0 is physical and 1 is stylized. The rim has no physical version, so 0 there is no rim.
-  float weights[WEIGHT_COUNT] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+  // Outline: a dark line around the model in the NPR and Hybrid views
+  // Off by default, so the toon picture stays as it was until it is turned on.
+  bool outlineOn = false;
+  // Outline color, picked by eye like the rim color, so it is an sRGB value
+  glm::vec3 outlineColor = glm::vec3(0.08f, 0.06f, 0.06f);
+  // Outline width in pixels as seen at the start view in a window 1080 pixels high
+  // It is turned into a fixed distance in the world, so the line grows when zooming in.
+  float outlineWidth = DEFAULT_OUTLINE_WIDTH;
+
+  // Blend weights for shadow, diffuse, specular, ambient, reflections, rim and outline
+  // 0 is physical and 1 is stylized. The rim and the outline have no physical version, so 0 there
+  // is no rim and no outline.
+  float weights[WEIGHT_COUNT] = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
 
   // Blend weight for the tone mapping of the Hybrid view
   // 0 shows it like the PBR view and 1 like the NPR view.
@@ -234,12 +265,15 @@ struct Settings {
   // Natural blend, on or off for each blend slider, in the same order as weights
   // When on, the term's toon edges go from soft to sharp as its slider moves toward NPR (the PBR
   // and NPR versions are still mixed); for Rim the rim's reach grows too, and for Reflections the
-  // toon reflections morph. Off, the term is mixed as usual.
-  bool naturalBlend[WEIGHT_COUNT] = { false, false, false, false, false, false };
+  // toon reflections morph. For Outline the line keeps its full width and fades instead of
+  // getting thinner. Off, the term is mixed as usual.
+  bool naturalBlend[WEIGHT_COUNT] = { false, false, false, false, false, false, false };
   // Extra half width of each term's toon edges at weight 0 with Natural blend, 0 to 0.5
+  // The outline has no toon edges, so its value is kept but not used.
   float naturalSoftness[WEIGHT_COUNT] = { DEFAULT_NATURAL_SOFTNESS, DEFAULT_NATURAL_SOFTNESS,
                                           DEFAULT_NATURAL_SOFTNESS, DEFAULT_NATURAL_SOFTNESS,
-                                          DEFAULT_NATURAL_SOFTNESS, DEFAULT_NATURAL_SOFTNESS };
+                                          DEFAULT_NATURAL_SOFTNESS, DEFAULT_NATURAL_SOFTNESS,
+                                          DEFAULT_NATURAL_SOFTNESS };
 
   // Blend sliders of each material, one list per model file, found by the file's path
   // They are kept while the program runs, so switching back to a model brings its values back.

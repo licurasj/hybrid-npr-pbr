@@ -11,6 +11,10 @@ struct Camera {
   glm::vec3 target = glm::vec3(0.0f);
 };
 
+// Field of view of the camera from top to bottom, in degrees
+// A strip narrower than it is high gets a taller one, see cameraProjection.
+const float CAMERA_FOV = 45.0f;
+
 // Unit direction for a yaw and pitch, used for the camera and the light
 glm::vec3 directionFromAngles(float yaw, float pitch);
 

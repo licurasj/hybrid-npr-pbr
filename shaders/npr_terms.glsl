@@ -31,8 +31,8 @@ uniform bool uRimUsesNormalMaps;    // when on, the rim uses the toon normal wit
 uniform int uToonReflections;       // toon reflections of metals, see TOON_REFLECTIONS_OFF below
 uniform float uReflectionShare;     // part of a metal's toon shading the reflection takes, 0 to 1
 uniform bool uReflectionEdges;      // when on, the share grows toward the outline (see reflectionShare)
-uniform bool uNaturalBlend[6];      // Natural blend on or off for each term (TERM_ numbers below)
-uniform float uNaturalSoftness[6];  // each term's extra edge half width at weight 0, 0 to 0.5
+uniform bool uNaturalBlend[7];      // Natural blend on or off for each term (TERM_ numbers below)
+uniform float uNaturalSoftness[7];  // each term's extra edge half width at weight 0, 0 to 0.5
 
 // Smallest roughness the stylized highlight uses
 // Below about 0.15 the highlight would be smaller than a pixel, so smooth surfaces get a small
@@ -69,6 +69,9 @@ const int TERM_SPECULAR = 2;
 const int TERM_AMBIENT = 3;
 const int TERM_REFLECTIONS = 4;
 const int TERM_RIM = 5;
+// The outline is drawn by its own pass (outline.vert and outline.frag), not here, but it has a
+// place in the lists so they match the blend sliders
+const int TERM_OUTLINE = 6;
 
 // Lowest blur level of the prefiltered map the toon reflections read
 // A mirror-smooth metal reading the sharp image breaks the sky into many small islands whose

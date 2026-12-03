@@ -22,7 +22,7 @@ material class hierarchy.
 | Module | Responsible for | Hands on |
 |---|---|---|
 | `main.cpp` | Creates the window, loads everything once, runs the frame loop | Calls the modules below in order |
-| `settings.h` | One plain struct with every value the UI can change: blend weights (five terms and the rim plus tone mapping), light direction, shadow settings (on/off, softness, bias, map size), exposure, tone curve and the two tone mapping ticks, ramp choice with each ramp's band edges, band brightness and band colors, the toon switches (Band colors on, Toon shadow, Highlight on), the toon shadow threshold, toon highlight threshold, strength and the follows-ramp tick, the toon ambient source (Off among them) with its flat color, the ambient-takes-band-colors tick, the toon reflections (look, Reflection share, Edges reflect more), the rim light (on, color, width, strength, lit side only, uses normal maps), environment choice, background, rotation, intensity and method, view mode, debug view, the grid, ground and axes ticks, the smooth cut-out edges tick, the Natural blend tick and Softness of each blend slider; the per-material blend values (an Own blend tick and six weights for each material, one list per model file, kept while the program runs), the picked material and its flash strength | Read by the renderer, written by the UI |
+| `settings.h` | One plain struct with every value the UI can change: blend weights (five terms, the rim and the outline plus tone mapping), light direction, shadow settings (on/off, softness, bias, map size), exposure, tone curve and the two tone mapping ticks, ramp choice with each ramp's band edges, band brightness and band colors, the toon switches (Band colors on, Toon shadow, Highlight on), the toon shadow threshold, toon highlight threshold, strength and the follows-ramp tick, the toon ambient source (Off among them) with its flat color, the ambient-takes-band-colors tick, the toon reflections (look, Reflection share, Edges reflect more), the rim light (on, color, width, strength, lit side only, uses normal maps), the outline (on, color, width), environment choice, background, rotation, intensity and method, view mode, debug view, the grid, ground and axes ticks, the smooth cut-out edges tick, the Natural blend tick and Softness of each blend slider; the per-material values (an Own blend tick and seven weights, and an Own outline tick with an outline color and width factor, for each material; one list per model file, kept while the program runs), the picked material and its flash strength | Read by the renderer, written by the UI |
 | `camera` | Orbit camera: turns mouse input into a view matrix and a projection matrix | Two matrices to the renderer |
 | `shader` | Reads GLSL files, joins them, compiles, links, reports errors, sets uniforms, reloads on request | A program id |
 | `texture` | Loads images with stb_image and creates GPU textures with the right color space. Loads the `.hdr` environment image and turns it into a cubemap | Texture ids |
@@ -86,7 +86,7 @@ The shaders live in `shaders/` as separate files:
 | `fullscreen.vert`, `tonemap.frag` | Tone mapping pass |
 | `skybox.vert`, `skybox.frag` | The sky behind the model |
 | `sampling.glsl`, `irradiance.frag`, `prefilter.frag`, `brdf_lut.frag` | Startup passes that build the environment lighting maps and the lookup table |
-| `outline.vert`, `outline.frag` | Optional outline pass (planned, not written yet) |
+| `outline.vert`, `outline.frag` | Outline pass: the model pushed out along its normals, one flat color, cut-out parts leave out the pixels below the same alpha cutoff (without the edge smoothing) |
 
 GLSL has no `#include`. The `shader` module joins `common.glsl`, `environment.glsl`, `pbr_terms.glsl`,
 `npr_terms.glsl` and `hybrid_main.glsl` in that order into one fragment shader. The split exists so that the two of
@@ -122,8 +122,8 @@ the whole table, and kept until the program ends or the environment changes:
 | Pass | Draws | Reads | Writes into |
 |---|---|---|---|
 | 1. Shadow (skipped while Shadows on is unticked) | The model, seen from the light, depth only, every face (no culling). Cut-out parts leave out pixels below their alpha cutoff | Vertex positions, light matrix; for cut-out parts also the texture coordinates, vertex color alpha, base color texture alpha and factor alpha | Shadow map: a square 24-bit depth texture, 1024, 2048 (the start) or 4096 texels wide as picked in the panel, with its own framebuffer and viewport. Afterwards the HDR target is bound again and the viewport set back to the window |
-| 2. Lighting | The model with the hybrid shader, once per view, then the gray ground plane (while Show ground is ticked, same shader), then the sky (a cube at the far depth, drawn only where nothing else is; skipped for the Plain background and in debug views), then the grid and axes | Material textures, shadow map, environment cubemap and its lighting maps, BRDF lookup table, camera and light uniforms, blend weights | HDR target: 16-bit float color and depth the size of the window, 4 samples per pixel. Alpha marks scene pixels (model, ground and sky 1, everything else 0) |
-| 2b. Outline (optional) | The model again, slightly enlarged, back faces only, in a flat color | Vertex positions and normals | The same HDR target |
+| 2. Lighting | The model with the hybrid shader, once per view, then the gray ground plane (while Show ground is ticked, same shader), then the outline (step 2b), then the sky (a cube at the far depth, drawn only where nothing else is; skipped for the Plain background and in debug views), then the grid and axes | Material textures, shadow map, environment cubemap and its lighting maps, BRDF lookup table, camera and light uniforms, blend weights | HDR target: 16-bit float color and depth the size of the window, 4 samples per pixel. Alpha marks scene pixels (model, ground and sky 1, everything else 0) |
+| 2b. Outline (while Outline on is ticked; NPR and Hybrid views only, not in debug views, never in the shadow pass) | Inside each view, after the model and the ground and before the sky: the model again with the outline shader, every corner pushed out along its normal by a fixed world distance (the Width, given in pixels at the start view in a 1080-pixel-high window), front faces culled so only the back of this bigger shell shows past the model's edge. A material with Own outline ticked uses its own color and its width factor (0 to 3) times the Width. Flat color with alpha 0, so the tone mapping gives it only the sRGB step. Hybrid: the Outline weight scales the width, or with its Natural blend tick keeps the width and draws on only a share of the pixel's samples (`gl_SampleMask`, with a 2 x 2 dither that also rotates which samples are kept; the real sample count is passed in). Culling is put back afterwards | Vertex positions and normals; for cut-out parts the texture coordinates, vertex color alpha and base color alpha; outline color, width and fade | The same HDR target, color and depth |
 | 3. Tone mapping | One triangle that covers the screen, drawn once per view and once more for the area under the panel. Each sample of a pixel gets its own treatment, then they are averaged | Every sample of the HDR target, exposure, tone curve, tone amount of each view | The window's own framebuffer |
 | 4. UI | The ImGui panel | ImGui draw data | The window's own framebuffer |
 
@@ -139,7 +139,7 @@ flowchart LR
     shadow[Pass 1: shadow<br/>depth from the light]
     smap[(Shadow map<br/>depth texture)]
     lighting[Pass 2: lighting<br/>hybrid shader, once per view]
-    outline[Pass 2b: outline<br/>optional, planned]
+    outline[Pass 2b: outline<br/>NPR and Hybrid views, when on]
     hdr[(HDR target<br/>float color, 4 samples)]
     tonemap[Pass 3: tone mapping<br/>each sample: exposure, tone curve, sRGB<br/>then average, once per view]
     screen[(Window)]
@@ -152,6 +152,7 @@ flowchart LR
   shadow --> smap --> lighting
   textures --> lighting
   panel -->|weights| lighting
+  panel -->|outline color, width, weight| outline
   panel -->|exposure, curve, tone amount| tonemap
   lighting --> hdr
   outline --> hdr
@@ -162,7 +163,7 @@ flowchart LR
 ### The side-by-side view
 
 In pass 2 the window is split into three vertical strips with `glViewport` and `glScissor`. The
-model is drawn once into each strip with the same camera and light. Only the six weights differ:
+model is drawn once into each strip with the same camera and light. Only the weights differ:
 all 0 for PBR, the slider values for the hybrid, all 1 for NPR. The shadow pass runs once and is
 shared. Drawing the scene three times is wasteful, but our scenes are one model, and it means the
 comparison needs no extra shader code.
@@ -192,7 +193,8 @@ All lighting math happens in linear color. Three places enforce this, and nowher
    background, grid and axis colors and the panel's base color and ambient color, are sRGB too:
    `srgbToLinear` turns each into linear once before it is used.
 2. **Lighting.** The HDR target stores linear values, including values above 1. Its alpha channel
-   marks what is scene: the model and the sky write 1, the plain background, grid and axes 0.
+   marks what is scene: the model and the sky write 1, the plain background, grid, axes and
+   outline 0 (so the outline shows exactly its picked color).
 3. **Tone mapping.** The last shader applies exposure, a tone curve that brings bright values into
    the 0 to 1 range, and then the linear to sRGB conversion. Pixels marked as not scene get only
    the conversion, so the background, grid and axes look the same in every mode. `GL_FRAMEBUFFER_SRGB`
@@ -240,8 +242,10 @@ Uniforms and bindings   Matrices: model, view, projection, light
 Per part                Material factors and textures, alpha and double-sided settings,
                         normal map scale and whether the material has a normal map,
                         texture repeat (uvScale, 1 except for the sphere's texture sets)
-                        Six blend weights: the material's own ones when it has them (Hybrid
+                        Seven blend weights: the material's own ones when it has them (Hybrid
                         view only), otherwise the model-wide sliders
+                        Outline pass only: the material's own outline color and width
+                        factor when Own outline is ticked, otherwise the common ones
                         Flash tint of the material picked in the panel
         |
         v  mesh.vert, per vertex
@@ -341,7 +345,8 @@ fragColor = vec4(diffuse + specular + ambient + reflections + rim + emissive, 1.
 (In the shader the stylized terms get `toon`, the copy of the surface whose normal follows Toon
 normal maps; the rim gets the plain normal unless "Rim uses normal maps" is ticked.) The rim has no physical version, so its blend goes from no rim at 0 to the full toon
 rim at 1, and with every weight at 0 (and the Tone mapping slider at 0) the Hybrid view is still
-exactly the PBR view.
+exactly the PBR view. The seventh weight, Outline, is not mixed in this shader: the outline pass
+(step 2b) reads it and draws no line at 0.
 
 Two exceptions to the plain mix, both only while Toon reflections is on. A metal's toon diffuse
 and ambient are multiplied by `1 - share` before their mix, so the toon metal is
@@ -354,9 +359,10 @@ of a metal are not two pictures mixed but one picture read with inputs that move
 stay exact. Non-metals keep the plain mix. `mirror` is the toon surface with
 the plain normal, and `share` comes from `reflectionShare(mirror)` (0 for non-metals).
 
-Natural blend is a tick per blend slider (six on/off values and six Softness values in
-`Settings`, sent as the uniform arrays `uNaturalBlend[6]` and `uNaturalSoftness[6]`, in the order
-of the weights; the shader names the places `TERM_SHADOW` to `TERM_RIM`). With a term's tick on,
+Natural blend is a tick per blend slider (seven on/off values and seven Softness values in
+`Settings`, sent as the uniform arrays `uNaturalBlend[7]` and `uNaturalSoftness[7]`, in the order
+of the weights; the shader names the places `TERM_SHADOW` to `TERM_OUTLINE`; the outline's tick is
+read by the outline pass instead, which fades the line, and its Softness is not used). With a term's tick on,
 each of its toon edges goes from soft to sharp as its slider moves toward NPR, and the rim's reach
 grows. The term still uses the mix above, but its toon edges get an extra half width
 `soft = S x (1 - w)` (`naturalSoftness(term, w)`), where `S` is that term's Softness and `w` is
@@ -402,8 +408,8 @@ The view modes are not in the shader. The renderer picks which weights to send: 
 slider values.
 
 Blend per material works the same way. Before each part of a model file is drawn, the renderer
-sets the six weights again: zeros in the PBR view and ones in the NPR view as always, and in the
-Hybrid view the part's material's own six values when its Own blend tick is on, or the model-wide
+sets the weights again: zeros in the PBR view and ones in the NPR view as always, and in the
+Hybrid view the part's material's own values when its Own blend tick is on, or the model-wide
 sliders when it is off. The ground always uses the model-wide sliders. The shader does not know
 about materials at all; it only gets different weights for different parts. Tone mapping is one
 pass over the whole picture, so its blend slider stays model-wide. The values live in `Settings`
@@ -412,6 +418,11 @@ values back and a model never sees another model's list. Unticking keeps a mater
 ticking it again brings them back. They are not saved to a file. The only
 shader addition is `uFlash`, a short pink tint the renderer turns on for the parts of the material
 picked in the panel when its row is clicked or Flash selected is pressed.
+
+Own outline is kept in the same per-material entry, next to the Own blend values, but works on its
+own: the outline pass (step 2b) gives a part with Own outline ticked its material's own color and
+width factor, in the NPR and Hybrid views alike, and the common color and width otherwise. The
+Hybrid view's Outline weight still comes from Own blend, as for every other term.
 
 A `uDebugView` uniform makes the shader output one thing on its own: base color, metallic,
 roughness, the normal, shadow visibility, or a single lighting term (the rim included). We use this to check our work

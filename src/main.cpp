@@ -117,8 +117,8 @@ void scrollCallback(GLFWwindow* window, double xOffset, double yOffset);
 // Shaders
 // Build the shader programs again and keep the old one of each that fails
 void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLuint& toneMapProgram,
-                   GLuint& depthProgram, EnvironmentMap& environment, GLuint& brdfLookupTable,
-                   GLuint emptyVertexArray);
+                   GLuint& depthProgram, GLuint& outlineProgram, EnvironmentMap& environment,
+                   GLuint& brdfLookupTable, GLuint emptyVertexArray);
 
 // Textures
 // Load an environment image, or a plain gray environment if the file cannot be read
@@ -197,13 +197,13 @@ void scrollCallback(GLFWwindow* window, double xOffset, double yOffset) {
 
 // Build the shaders again from the files
 // If the new version has an error, the old program stays in use.
-// The sphere shader, the sky shader, the line shader, the tone mapping shader and the shadow
-// depth shader are checked one by one.
+// The sphere shader, the sky shader, the line shader, the tone mapping shader, the shadow
+// depth shader and the outline shader are checked one by one.
 // The environment lighting maps and the lookup table are drawn by shaders too, so they are built
 // again from the new files; if one of those shaders has an error, the old maps stay.
 void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLuint& toneMapProgram,
-                   GLuint& depthProgram, EnvironmentMap& environment, GLuint& brdfLookupTable,
-                   GLuint emptyVertexArray) {
+                   GLuint& depthProgram, GLuint& outlineProgram, EnvironmentMap& environment,
+                   GLuint& brdfLookupTable, GLuint emptyVertexArray) {
   GLuint newProgram = loadShaderProgram(shaderFolder, "mesh.vert", fragmentFiles);
   if (newProgram == 0) {
     std::printf("Keeping the old shaders\n");
@@ -247,6 +247,15 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
     glDeleteProgram(depthProgram);
     depthProgram = newDepthProgram;
     std::printf("Shadow depth shaders reloaded\n");
+  }
+
+  GLuint newOutlineProgram = loadShaderPair(shaderFolder, "outline.vert", "outline.frag");
+  if (newOutlineProgram == 0) {
+    std::printf("Keeping the old outline shaders\n");
+  } else {
+    glDeleteProgram(outlineProgram);
+    outlineProgram = newOutlineProgram;
+    std::printf("Outline shaders reloaded\n");
   }
 
   // The maps need an environment image to start from, which the first frame loads
@@ -500,7 +509,9 @@ int main(int argc, char** argv) {
   GLuint toneMapProgram = loadShaderPair(shaderFolder, "fullscreen.vert", "tonemap.frag");
   GLuint skyProgram = loadShaderProgram(shaderFolder, "skybox.vert", skyFragmentFiles);
   GLuint depthProgram = loadShaderPair(shaderFolder, "shadow_depth.vert", "shadow_depth.frag");
-  if (program == 0 || lineProgram == 0 || toneMapProgram == 0 || skyProgram == 0 || depthProgram == 0) {
+  GLuint outlineProgram = loadShaderPair(shaderFolder, "outline.vert", "outline.frag");
+  if (program == 0 || lineProgram == 0 || toneMapProgram == 0 || skyProgram == 0 || depthProgram == 0 ||
+      outlineProgram == 0) {
     std::printf("Could not load the shaders, stopping\n");
     shutdownUi();
     glfwTerminate();
@@ -664,8 +675,8 @@ int main(int argc, char** argv) {
     // R reloads the shaders once per key press, not every frame it is held
     bool reloadKeyDown = !typing && glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS;
     if (reloadKeyDown && !reloadKeyWasDown) {
-      reloadShaders(program, skyProgram, lineProgram, toneMapProgram, depthProgram, environment,
-                    brdfLookupTable, emptyVertexArray);
+      reloadShaders(program, skyProgram, lineProgram, toneMapProgram, depthProgram, outlineProgram,
+                    environment, brdfLookupTable, emptyVertexArray);
     }
     reloadKeyWasDown = reloadKeyDown;
 
@@ -791,9 +802,9 @@ int main(int argc, char** argv) {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     // The scene is drawn in strips, one per view of the view mode
-    drawScene(program, skyProgram, lineProgram, *shownModel, ground, shadowMap,
+    drawScene(program, skyProgram, lineProgram, outlineProgram, *shownModel, ground, shadowMap,
               environment, brdfLookupTable, skyCube, grid, axes, camera,
-              settings, sceneWidth, height);
+              settings, sceneWidth, height, hdrTarget.samples);
 
     // Draw the HDR picture onto the window with the tone mapping pass
     // It treats each sample on its own and averages them there.
@@ -830,6 +841,7 @@ int main(int argc, char** argv) {
   glDeleteProgram(toneMapProgram);
   glDeleteProgram(skyProgram);
   glDeleteProgram(depthProgram);
+  glDeleteProgram(outlineProgram);
 
   shutdownUi();
   glfwTerminate();

@@ -56,12 +56,13 @@ struct ToonStylePreset {
   bool rimUsesNormalMaps;
 };
 
-// One mix: the six blend sliders and the tone mapping slider of the Blend section
+// One mix: the first six blend sliders and the tone mapping slider of the Blend section
+// A mix leaves the Outline slider, the last one, as it is.
 struct MixPreset {
   const char* name;
   const char* tip;
   // Shadow, diffuse, specular, ambient, reflections and rim, 0 is PBR and 1 is NPR
-  float weights[WEIGHT_COUNT];
+  float weights[WEIGHT_OUTLINE];
   float toneMappingWeight;
 };
 
@@ -74,14 +75,14 @@ extern const MixPreset MIX_PRESETS[MIX_PRESET_COUNT];
 // Copy a toon style into the settings, every NPR shading value and nothing else
 void applyToonStyle(Settings& settings, const ToonStylePreset& preset);
 
-// Copy a mix into the settings, the blend sliders and nothing else
+// Copy a mix into the settings, the first six blend sliders and Tone mapping, nothing else
 void applyMix(Settings& settings, const MixPreset& preset);
 
 
 // Saved presets, made with the Save current button and kept in a text file
 // A saved preset holds both rows at once: every NPR shading setting (the toon reflections
-// too), the six blend sliders, the Tone mapping slider, the six Natural blend ticks and their
-// Softness values, Toon normal maps and NPR uses tone mapping.
+// too), the outline settings, the seven blend sliders, the Tone mapping slider, the seven Natural
+// blend ticks and their Softness values, Toon normal maps and NPR uses tone mapping.
 // Only those settings of values are used; the rest of it stays at the defaults.
 struct SavedPreset {
   std::string name;

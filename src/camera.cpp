@@ -35,9 +35,9 @@ glm::mat4 cameraView(const Camera& camera) {
 }
 
 
-// The projection matrix with a 45 degree field of view
+// The projection matrix with a 45 degree field of view (CAMERA_FOV)
 glm::mat4 cameraProjection(float aspect) {
-  float fov = glm::radians(45.0f);
+  float fov = glm::radians(CAMERA_FOV);
 
   // A narrow strip gets a taller field of view so its width still sees 45 degrees
   // and the model fits across it.

@@ -93,7 +93,8 @@ static void setToonEnvironmentUniforms(GLuint program, const EnvironmentMap& env
   // Edges reflect more reads the BRDF lookup table, so it is off when the table is missing
   bool reflectionEdges = settings.reflectionEdges && brdfLookupTable != 0;
   setUniform(program, "uReflectionEdges", reflectionEdges ? 1 : 0);
-  // The six ticks go in as one array of 0 and 1, the six Softness values as one array of floats
+  // The seven ticks go in as one array of 0 and 1, the seven Softness values as one array of floats
+  // (the outline's are only used by the outline pass, which reads them from settings)
   int naturalBlend[WEIGHT_COUNT];
   for (int i = 0; i < WEIGHT_COUNT; i++) {
     naturalBlend[i] = settings.naturalBlend[i] ? 1 : 0;
@@ -417,6 +418,109 @@ static void drawModel(GLuint program, const Model& model, const Settings& settin
 }
 
 
+// Window height the outline width is given for, in pixels
+const float OUTLINE_REFERENCE_HEIGHT = 1080.0f;
+
+// How far the outline shell is pushed out, in world units, for a width in pixels
+// The width is given as seen at the start view (the camera's starting distance) in a window 1080
+// pixels high. There the scene seen at the camera's target is 2 x distance x tan(half the field
+// of view) high, spread over those 1080 pixels. The shell keeps this distance in the world, so
+// the line grows when zooming in, thins when zooming out and keeps the same share of the picture
+// at any window size. Every model is fitted to the same size, so it fits every model the same way.
+// A view narrower than it is tall widens its vertical field of view (cameraProjection), so there
+// the model and the line both cover fewer pixels; the line keeps its share of the model.
+static float outlineWorldWidth(float pixels) {
+  Camera startView;
+  float visibleHeight = 2.0f * startView.distance * glm::tan(glm::radians(CAMERA_FOV) / 2.0f);
+  return pixels * visibleHeight / OUTLINE_REFERENCE_HEIGHT;
+}
+
+
+// Draw the outline around the model in one strip (inverted hull)
+// The model is drawn again, a little bigger, with only its back faces: they stick out past the
+// model's edge as a band of flat color, and the model's front hides them everywhere else. Parts
+// in front of other parts get a line too, where the back faces show past them.
+// view is the kind of view of this strip, never PBR. NPR draws the full line. Hybrid uses the
+// Outline blend weight (the material's own one with Own blend): it scales the width, or with
+// Natural blend on for Outline it keeps the full width and fades the line.
+// A material with Own outline ticked gets its own color and a factor times the common width.
+static void drawOutline(GLuint outlineProgram, const Model& model, const Camera& camera,
+                        const glm::mat4& projection, const Settings& settings, int view,
+                        const std::vector<MaterialBlend>* materialBlends, int sampleCount) {
+  glUseProgram(outlineProgram);
+  setUniform(outlineProgram, "uModel", fitModelMatrix(model));
+  setUniform(outlineProgram, "uView", cameraView(camera));
+  setUniform(outlineProgram, "uProjection", projection);
+  setUniform(outlineProgram, "uBaseColorTexture", 0);
+  setUniform(outlineProgram, "uSampleCount", sampleCount);
+
+  // Only the back faces of the bigger shell are drawn
+  glEnable(GL_CULL_FACE);
+  glCullFace(GL_FRONT);
+
+  for (const ModelPart& part : model.parts) {
+    const Material& material = part.material;
+
+    // This part's own material values, or nullptr when it has none (sphere, ground)
+    const MaterialBlend* blend = nullptr;
+    if (materialBlends != nullptr && part.materialIndex >= 0 &&
+        part.materialIndex < (int)materialBlends->size()) {
+      blend = &(*materialBlends)[part.materialIndex];
+    }
+
+    // The Outline weight of this part, as drawModel picks the weights
+    float weight = 1.0f;
+    if (view == VIEW_HYBRID) {
+      weight = settings.weights[WEIGHT_OUTLINE];
+      if (blend != nullptr && blend->own) {
+        weight = blend->weights[WEIGHT_OUTLINE];
+      }
+    }
+
+    // The common color and width, or the material's own ones with Own outline
+    glm::vec3 color = settings.outlineColor;
+    float width = settings.outlineWidth;
+    if (blend != nullptr && blend->ownOutline) {
+      color = blend->outlineColor;
+      width = width * blend->outlineWidthFactor;
+    }
+
+    // Natural blend keeps the full width and fades the line, otherwise the weight thins it
+    float fade = 1.0f;
+    if (settings.naturalBlend[WEIGHT_OUTLINE]) {
+      fade = weight;
+    } else {
+      width = width * weight;
+    }
+    // Nothing to draw for this part
+    if (width <= 0.0f || fade <= 0.0f) {
+      continue;
+    }
+
+    // The color is picked by eye, so it is turned into a linear value like the rim color
+    setUniform(outlineProgram, "uOutlineColor", srgbToLinear(color));
+    setUniform(outlineProgram, "uOutlineWidth", outlineWorldWidth(width));
+    setUniform(outlineProgram, "uOutlineFade", fade);
+
+    // Cut-out parts leave out the pixels below the same alpha cutoff as in the lighting pass,
+    // without its edge smoothing
+    setUniform(outlineProgram, "uUvScale", material.uvScale);
+    setUniform(outlineProgram, "uBaseColorUVSet", material.baseColorTexture.uvSet);
+    setUniform(outlineProgram, "uBaseColorAlpha", material.baseColorFactor.a);
+    setUniform(outlineProgram, "uAlphaMask", (material.alphaMode == ALPHA_MASK) ? 1 : 0);
+    setUniform(outlineProgram, "uAlphaCutoff", material.alphaCutoff);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, material.baseColorTexture.id);
+
+    drawMesh(part.mesh);
+  }
+
+  // Back to the default culled side, and no culling for the passes after it
+  glCullFace(GL_BACK);
+  glDisable(GL_CULL_FACE);
+}
+
+
 // Side of the axis indicator square before scaling for the monitor
 const float AXIS_BOX_SIZE = 90.0f;
 
@@ -536,11 +640,12 @@ const int DEBUG_SHADOW = 7;
 
 
 // Draw the scene once per strip of the current view mode
-void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Model& model,
+void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, GLuint outlineProgram,
+               const Model& model,
                const Model& ground, const ShadowMap& shadowMap,
                const EnvironmentMap& environment, GLuint brdfLookupTable, const Mesh& cube,
                const LineMesh& grid, const LineMesh& axes, const Camera& camera,
-               const Settings& settings, int sceneWidth, int sceneHeight) {
+               const Settings& settings, int sceneWidth, int sceneHeight, int sampleCount) {
   const int* views = VIEW_MODES[settings.viewMode];
   int count = countViews(views);
 
@@ -616,6 +721,15 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
       setUniform(program, "uModel", glm::mat4(1.0f));
       setUniform(program, "uRimOn", 0);
       drawModel(program, ground, settings, views[i], nullptr);
+    }
+
+    // The outline goes after the model and the ground, so they hide the shell where it is not
+    // needed, and before the sky, so the sky is not drawn where the line is.
+    // The PBR view never has it, and like the sky it is left out of the debug views.
+    // It is drawn only into the lighting pass, never into the shadow map, so it casts no shadow.
+    if (settings.outlineOn && views[i] != VIEW_REALISTIC && settings.debugView == DEBUG_LIT) {
+      drawOutline(outlineProgram, model, camera, projection, settings, views[i], materialBlends,
+                  sampleCount);
     }
 
     // The sky goes after the model, so it is only drawn where the model left the far depth.

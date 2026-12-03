@@ -125,9 +125,10 @@ void applyToonStyle(Settings& settings, const ToonStylePreset& preset) {
 }
 
 
-// Copy a mix into the settings, the blend sliders and nothing else
+// Copy a mix into the settings, the first six blend sliders and Tone mapping, nothing else
+// The Outline slider is left as it is.
 void applyMix(Settings& settings, const MixPreset& preset) {
-  for (int i = 0; i < WEIGHT_COUNT; i++) {
+  for (int i = 0; i < WEIGHT_OUTLINE; i++) {
     settings.weights[i] = preset.weights[i];
   }
   settings.toneMappingWeight = preset.toneMappingWeight;
@@ -157,18 +158,21 @@ static const char* OLD_PRESET_KEYS[] = { "toonMetalMix", "naturalBlend", "natura
 
 // Names of the Natural blend tick and Softness of each blend slider, in the order of weights
 static const char* NATURAL_BLEND_KEYS[WEIGHT_COUNT] = {
-  "shadowNatural", "diffuseNatural", "specularNatural", "ambientNatural", "reflectionsNatural", "rimNatural"
+  "shadowNatural", "diffuseNatural", "specularNatural", "ambientNatural", "reflectionsNatural", "rimNatural",
+  "outlineNatural"
 };
 static const char* NATURAL_SOFTNESS_KEYS[WEIGHT_COUNT] = {
   "shadowNaturalSoftness", "diffuseNaturalSoftness", "specularNaturalSoftness",
-  "ambientNaturalSoftness", "reflectionsNaturalSoftness", "rimNaturalSoftness"
+  "ambientNaturalSoftness", "reflectionsNaturalSoftness", "rimNaturalSoftness",
+  "outlineNaturalSoftness"
 };
 
 // The settings a saved preset holds, with their names in the file
 // This list is the only place that names them: saving, loading and applying all go through it.
 // It covers the 37 values of applyToonStyle and applyMix together, plus the three toon reflections
-// settings, the six Natural blend ticks and their six Softness values, Toon normal maps and NPR
-// uses tone mapping, which no built-in preset sets (54 in all). The weights and the Natural blend
+// settings, the three outline settings, the Outline blend slider, the seven Natural blend ticks
+// and their seven Softness values, Toon normal maps and NPR uses tone mapping, which no built-in
+// preset sets (60 in all). The weights and the Natural blend
 // values are arrays in Settings, so they get their own names here.
 // A file saved before a setting was added has no line for it, and the setting keeps its default
 // (toon reflections Off, or Highlight on, for example).
@@ -211,6 +215,10 @@ static std::vector<PresetField> presetFields(Settings& s) {
       (float)TOON_REFLECTIONS_STEPPED },
     { "reflectionShare", &s.reflectionShare, nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "reflectionEdges", nullptr, nullptr, &s.reflectionEdges, nullptr, 0.0f, 1.0f },
+    // Outline, which the toon styles leave as it is
+    { "outlineOn", nullptr, nullptr, &s.outlineOn, nullptr, 0.0f, 1.0f },
+    { "outlineColor", nullptr, nullptr, nullptr, &s.outlineColor, 0.0f, 1.0f },
+    { "outlineWidth", &s.outlineWidth, nullptr, nullptr, nullptr, 0.0f, OUTLINE_WIDTH_MAX },
     // Blend sliders, what a mix sets
     { "shadowWeight", &s.weights[0], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "diffuseWeight", &s.weights[1], nullptr, nullptr, nullptr, 0.0f, 1.0f },
@@ -218,6 +226,7 @@ static std::vector<PresetField> presetFields(Settings& s) {
     { "ambientWeight", &s.weights[3], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "reflectionsWeight", &s.weights[4], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "rimWeight", &s.weights[5], nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "outlineWeight", &s.weights[6], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "toneMappingWeight", &s.toneMappingWeight, nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { NATURAL_BLEND_KEYS[0], nullptr, nullptr, &s.naturalBlend[0], nullptr, 0.0f, 1.0f },
     { NATURAL_BLEND_KEYS[1], nullptr, nullptr, &s.naturalBlend[1], nullptr, 0.0f, 1.0f },
@@ -225,12 +234,14 @@ static std::vector<PresetField> presetFields(Settings& s) {
     { NATURAL_BLEND_KEYS[3], nullptr, nullptr, &s.naturalBlend[3], nullptr, 0.0f, 1.0f },
     { NATURAL_BLEND_KEYS[4], nullptr, nullptr, &s.naturalBlend[4], nullptr, 0.0f, 1.0f },
     { NATURAL_BLEND_KEYS[5], nullptr, nullptr, &s.naturalBlend[5], nullptr, 0.0f, 1.0f },
+    { NATURAL_BLEND_KEYS[6], nullptr, nullptr, &s.naturalBlend[6], nullptr, 0.0f, 1.0f },
     { NATURAL_SOFTNESS_KEYS[0], &s.naturalSoftness[0], nullptr, nullptr, nullptr, 0.0f, 0.5f },
     { NATURAL_SOFTNESS_KEYS[1], &s.naturalSoftness[1], nullptr, nullptr, nullptr, 0.0f, 0.5f },
     { NATURAL_SOFTNESS_KEYS[2], &s.naturalSoftness[2], nullptr, nullptr, nullptr, 0.0f, 0.5f },
     { NATURAL_SOFTNESS_KEYS[3], &s.naturalSoftness[3], nullptr, nullptr, nullptr, 0.0f, 0.5f },
     { NATURAL_SOFTNESS_KEYS[4], &s.naturalSoftness[4], nullptr, nullptr, nullptr, 0.0f, 0.5f },
     { NATURAL_SOFTNESS_KEYS[5], &s.naturalSoftness[5], nullptr, nullptr, nullptr, 0.0f, 0.5f },
+    { NATURAL_SOFTNESS_KEYS[6], &s.naturalSoftness[6], nullptr, nullptr, nullptr, 0.0f, 0.5f },
     // Two switches from other sections that a saved preset keeps too, as they change the toon look
     { "toonNormalMaps", nullptr, nullptr, &s.toonNormalMaps, nullptr, 0.0f, 1.0f },
     { "toonUsesToneMapping", nullptr, nullptr, &s.toonUsesToneMapping, nullptr, 0.0f, 1.0f },
@@ -479,7 +490,7 @@ bool writeSavedPresets(const std::string& path, const std::vector<SavedPreset>& 
 }
 
 
-// A saved preset made from the current settings: the 54 values of the list, the rest at defaults
+// A saved preset made from the current settings: the 60 values of the list, the rest at defaults
 SavedPreset makeSavedPreset(const std::string& name, const Settings& settings) {
   SavedPreset preset = { name, Settings() };
   // presetFields needs a Settings it can point into, so it gets a copy
