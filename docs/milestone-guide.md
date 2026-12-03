@@ -1401,7 +1401,8 @@ showing each view's own shadow.
    value the light terms use: the soft shadow in PBR, the hard toon shadow in NPR and their mix by
    the Shadow blend slider in Hybrid. Before, it showed the raw shadow map value in every view.
    Occlusion stays the value in the texture before its strength (the toon side does not use
-   occlusion), and Reflections only stays black in the NPR view, which has no reflections.
+   occlusion), and Reflections only stays black in the NPR view unless Toon reflections is on
+   (then it shows the metals' toon reflection).
 6. Saved presets: under the two rows, a name box and a **Save current** button save the NPR
    shading settings, the six blend sliders and the Tone mapping slider together under one name (the same name replaces
    the old one). Each saved preset becomes a button under "Saved" that sets both rows at once;
@@ -1813,7 +1814,7 @@ it adds nothing to the picture.
    rim edge can look a little noisier. With the tick off the edge stays clean.
 3. **Its own blend weight.** The rim has no physical version: Fresnel is already a factor inside
    Cook-Torrance, the reflections and the diffuse's `(1 - F)`, not a term of its own. So it gets a
-   sixth weight, "Rim", whose physical side is black, like the toon reflections:
+   sixth weight, "Rim", whose physical side is black:
 
    ```glsl
    vec3 rim = mix(vec3(0.0), rimStylized(toon, l, shadow), uWeightRim);
@@ -1861,6 +1862,149 @@ it adds nothing to the picture.
   the rim broke into specks, so the plain normal is the default and the bumpy rim is one tick away.
 - **No rim on the ground.** Our own pick: a flat floor seen at a low angle counts as outline over
   its whole far half, which turned white.
+
+## Toon reflections (NPR)
+
+**What gets done.** Metals on the toon side reflect the sky, so a toon gold sphere reads as metal
+and not as a flat yellow ball. A menu picks the look: Off (the default, the picture stays exactly as
+before), Plain sky (the blurred sky as it is, the usual route in toon shaders, and the one we
+suggest) or Stepped sky (the sky's brightness cut into the ramp's flat bands, our own experiment). A
+"Reflection share" slider says how much of the metal's toon shading the reflection takes over, and
+an "Edges reflect more" tick raises that share toward the outline. A "Natural blend" tick in Blend
+makes the Reflections slider turn one reflection into the other instead of mixing two pictures.
+
+**Files.** `shaders/npr_terms.glsl`, `shaders/hybrid_main.glsl`, `src/settings.h`, `src/ui.cpp`,
+`src/renderer.cpp`, `src/presets.h`, `src/presets.cpp`.
+
+**How.**
+
+1. **The read** (`reflectionsStylized` in `npr_terms.glsl`). The same idea as the physical
+   reflection: mirror the view direction on the normal and read the prefiltered map there.
+
+   ```glsl
+   vec3 R = reflect(-V, N);                        // N is always the plain normal here
+   float level = max(roughness * (mips - 1), 2.0); // never sharper than level 2
+   vec3 sky = readEnvironmentMap(uPrefilteredMap, R, level); // with the sky's turn and Intensity
+   vec3 toon = share * base * toonSky(sky, stepWidth(sky, 0.0)); // share: see step 3
+   ```
+
+   - **Level 2 at least.** A mirror metal reading the sharp image shows every small cloud, and
+     their edges flicker as the camera moves. From level 2 the sky becomes one calm shape. Rough
+     metals (roughness above 0.4) still read their own blurrier level, so they get broader steps.
+   - **Plain normal.** The bumps of a normal map frayed every step border, so the reflection
+     ignores them (like the rim by default). The bumps still show in the diffuse and highlight.
+   - **Metals only.** The reflection is multiplied by the share (which has metallic in it) times
+     the base color, as a metal reflects in its own color. Non-metals stay exactly as before. No
+     occlusion, like the toon ambient.
+2. **The steps** (`skySteps`, Stepped sky only). The same trick as "From sky, banded": the
+   position in the bands is the reflection's brightness (luminance) divided by a reference, the
+   ramp gives a band gain there (brightness times band color, edges softened over about a pixel),
+   and the color keeps its hue:
+
+   ```glsl
+   float reference = 0.5 * max(brightestFill * intensity, MIN_FILL); // no divide by 0 on a black sky
+   float brightness = luminance(sky);
+   float t = brightness / reference;
+   vec3 stepped = sky / max(brightness, MIN_FILL) * bandGain(t, w) * reference;
+   ```
+
+   So the steps follow the ramp: two or three bands, their brightness and their colors (a blue
+   dark band turns the dark part of the reflection blue, matching the diffuse).
+3. **Reflection share** (`reflectionShare` in `npr_terms.glsl`). Today's toon gold is already
+   past white in the sun: the lit band multiplies the light (intensity 3) by gold's bright base
+   color and the sky fill adds on top, about 2.26 in red at the sphere's center before any
+   reflection. Adding the reflection on top only clips more. A real metal has no diffuse at all,
+   but taking the toon bands away completely loses the toon light and dark side. So the two share:
+
+   ```glsl
+   float s = share * metallic;            // or, with Edges reflect more, see below
+   diffuse = toonDiffuse * (1.0 - s);     // the same for the toon ambient
+   reflections = s * base * toonSky(sky); // highlight and rim are added as before
+   ```
+
+   Share 0 is exactly Look Off (also with the tick and Natural blend below), and share 1 shows only
+   the reflection on fully metal parts (a pixel with metallic 0.5 keeps half of its toon shading).
+   In between the sum never goes past the larger of the two parts, which is the same idea as the
+   glTF metal-rough model mixing a non-metal and a metal result by metallic. Non-metals have
+   `s = 0`, so nothing changes for them. In `hybrid_main.glsl` the give-way sits inside an `if` on
+   the Look menu, and the diffuse and ambient lines are left as they were: folding it into one line
+   changed how the compiler rounds the diffuse mix, and the Off picture then differed from the old
+   one in a few pixels by 1/255.
+
+   - **Edges reflect more.** With the tick on, the share becomes
+     `share * (1 + (1 - share) * edge)`, at most 1 (our own simple rule), where `edge` is the
+     environment Fresnel the realistic side already uses (the BRDF lookup table with its
+     multiple-bounce step) with F0 = 0. Facing the camera `edge` is about 0, so the share stays;
+     toward the outline it grows (less on rough metals), like a real metal that mirrors most at
+     grazing angles. A share of 0 stays 0 and a share of 1 stays 1. When the lookup table could not
+     be made, the renderer sends the tick as off and the panel greys it out. At the edge it mirrors the horizon and the
+     ground, which are usually darker than the lit band it replaces, so on gold it shows as a
+     darker outline rather than a bright one.
+   - **Gold in the studio sky still clips.** With share 0.75 the sunny gold center is 1.00, 0.84,
+     0.43 (Plain sky), just under 1. In the small studio sky it is 1.88, 1.65, 0.78, and even share
+     1 is 1.68: the studio's light box is very bright in the reflection itself. Turning on a tone
+     curve (Reinhard or ACES fit) with "NPR uses tone mapping" ticked brings it back under white.
+
+4. **Natural blend** (`reflectionsNatural` in `hybrid_main.glsl`). Mixing a sharp realistic
+   reflection with a blurrier toon one shows two suns at 0.5. With the tick on, the metal part is
+   read once instead, and everything that differs moves with the weight `w`: the blur level, the normal
+   (realistic to plain), the color factor (metallic times the realistic Fresnel with occlusion, to
+   the share times base), and the brightness (the sky's own to the steps). The step edges get an extra soft half
+   width of `0.25 * (1 - w)`, wide at low weight and back to a pixel at 1 (`naturalSoftness`). The
+   color factor ends at the share times base, so the morph lands on the same picture. The morph
+   counts as much as the share (`mix(plain mix, morph, share)`), and a share of 0 skips it, so then
+   the picture is exactly Look Off. Halfway between two opposite normals (an odd normal map) the
+   blended normal has no direction, so the plain normal is used there. The step edge width is taken from the
+   read along the plain normal: the realistic normal can come from a normal map worked out with
+   `dFdx`, and a width of that would be a change of a change, which GLSL leaves undefined. The
+   non-metal part has no toon reflection, so it keeps the plain fade (a second map read), and a
+   pixel with no metal at all gets exactly the plain mix. It is used only between the ends, so 0
+   and 1 give exactly PBR and NPR. It needs the Prefiltered method; with Simple the slider mixes as
+   before. For now the tick changes only the reflections, so it is greyed out while they are Off
+   or under Simple;
+   the softness is a fixed 0.25 that other terms can reuse later.
+5. **Panel and presets.** A "Reflections" part after Highlight in NPR shading: Look (Off) always
+   shows under its heading, and Reflection share (0.75) and Edges reflect more (off), both greyed
+   out while Off, sit in a fold below it that starts open (`subPart` takes a `startOpen` flag), with
+   reset arrows, the section arrow and Reset all. The starting share is one constant,
+   `DEFAULT_REFLECTION_SHARE` in `settings.h`. Natural blend (off) sits under the blend sliders. The
+   toon styles and the Mix presets leave all four alone. Saved presets keep them
+   (`toonReflections`, `reflectionShare`, `reflectionEdges`, `naturalBlend`); an older file without
+   them loads with Off and the defaults. When the prefiltered map is missing, the
+   renderer sends Off.
+
+**Choices and why** (for the slides):
+
+- **Off, Plain sky or Stepped sky.** No toon shader we looked at steps the sky reflection: Unity
+  Toon Shader, MToon and the Genshin-style fan shaders use a painted matcap, lilToon reads the
+  blurred cubemap unstepped. Plain sky is that lilToon route; Stepped sky is our own, after
+  Blender's "shade, then a constant color ramp" idea (community practice, from memory). Off by
+  default keeps every older picture.
+- **Brightness stepped, hue kept.** Stepping each color channel on its own gave green and pink
+  fringes on gold; picking fixed tints of the base color lost the sky's blue on chrome.
+- **Reference 0.5 x brightest fill.** Our own pick from pictures of the five skies: the full
+  brightest fill put almost everything in the dark band, half splits each sky into readable shapes
+  (the sun's cloud, the sunset glow, the studio softbox). Overcast stays one band (its sky is even).
+- **Level 2 at least.** Our own pick: level 1 still left small islands, level 3 made rough and
+  smooth metals look alike. In our flicker test (8 camera steps of 0.2 degrees) the lit toon picture
+  flickers about as much with the reflections on as off.
+- **Plain sky as the look we suggest.** It is the only look whose share 0.75 keeps the sunny gold
+  center under 1 (Stepped sky rounds the reflection up to the next band, 1.25), it matches what
+  other toon shaders do, and it adds no second set of hard shapes to the toon picture. Stepped sky
+  stays as the experiment.
+- **A share instead of a menu.** We first tried three choices: the reflection added on top (gold
+  shone white), the reflection alone (the toon light side was gone) and the reflection taking the
+  diffuse's dark band (looked odd). One slider from 0 (today's toon metal) to 1 (the reflection
+  alone) covers the useful range, and the energy split never adds up past the larger of the two parts (that part can still be past
+  white: studio gold, see the note above). The
+  starting 0.75 is our own pick from comparison pictures: gold reads as gold with a bright sun
+  spot, and the light and dark side still shows. 0.5 still looked cream-white.
+- **Edges reflect more off by default.** It is the physically right direction, but in our skies
+  the edge mirrors darker horizon and ground, so it reads as a dark outline. Cost: one lookup
+  table read per pixel while it is on.
+- **Natural blend.** Our own idea; the soft-to-sharp edge is like the "feather" or border-blur
+  slider of common toon shaders, tied to the blend weight. It costs two or three extra map reads
+  per pixel while the tick is on and the slider is between the ends.
 
 ---
 

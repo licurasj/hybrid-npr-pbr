@@ -184,7 +184,7 @@ the test materials and come back to it later.
 | Face shadow map | On faces, the toon shadow comes from a painted shadow texture instead of the normals, so it sweeps cleanly across the face as the light turns, like in anime games. Only for models that come with such a texture | 3 to 4 | Ramp shading |
 | Cloth sheen | A soft bright edge on cloth at grazing angles | 4 | Cook-Torrance |
 | Stretched highlight | For brushed metal or satin | 5 | Cook-Torrance, Normal mapping |
-| Toon reflections | Metals on the toon side reflect the sky cut into a few hard color steps, with an Off / On switch | 2 | Environment lighting |
+| Toon reflections | Finished. Metals on the toon side reflect the sky, as it is (Plain sky) or as flat steps (Stepped sky), Off by default, plus a Natural blend tick for the Reflections slider; how it works is in the milestone guide | 2 | Environment lighting |
 | ~~Accurate reflections~~ | Already covered: Environment lighting ended up using the accurate method, so there's nothing left to do here | - | - |
 | Blend per material | Finished. Each material of a model (cloth, skin, hair) can get its own blend sliders, e.g. PBR cloth with NPR skin and hair; how it works is in the milestone guide | 3 | glTF loading, Presets and labels |
 | Per-region mask | A painted mask texture fine-tunes the blend inside a material, e.g. a soft fade from skin to sleeve. Works on top of the per-material blend | 6 | Blend per material |

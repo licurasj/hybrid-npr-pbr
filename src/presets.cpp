@@ -142,10 +142,17 @@ struct PresetField {
   float high;
 };
 
+// Names an older version of the program wrote that it no longer reads
+// toonMetalMix was a menu for how a metal's toon reflection went with its toon shading, which the
+// Reflection share slider replaced.
+static const char* OLD_PRESET_KEYS[] = { "toonMetalMix" };
+
 // The settings a saved preset holds, with their names in the file
 // This list is the only place that names them: saving, loading and applying all go through it.
-// It covers the same 34 values as applyToonStyle and applyMix together. The weights are one array
-// in Settings, so they get their own names here.
+// It covers the 34 values of applyToonStyle and applyMix together, plus the three toon reflections
+// settings and the Natural blend tick, which no built-in preset sets (38 in all). The weights are one
+// array in Settings, so they get their own names here. A file saved before a setting was added has
+// no line for it, and the setting keeps its default (toon reflections Off, for example).
 static std::vector<PresetField> presetFields(Settings& s) {
   return {
     // NPR shading, what a toon style sets
@@ -177,6 +184,11 @@ static std::vector<PresetField> presetFields(Settings& s) {
     { "rimStrength", &s.rimStrength, nullptr, nullptr, nullptr, 0.0f, 2.0f },
     { "rimLitSideOnly", nullptr, nullptr, &s.rimLitSideOnly, nullptr, 0.0f, 1.0f },
     { "rimUsesNormalMaps", nullptr, nullptr, &s.rimUsesNormalMaps, nullptr, 0.0f, 1.0f },
+    // Toon reflections, which the toon styles leave as they are
+    { "toonReflections", nullptr, &s.toonReflections, nullptr, nullptr, (float)TOON_REFLECTIONS_OFF,
+      (float)TOON_REFLECTIONS_STEPPED },
+    { "reflectionShare", &s.reflectionShare, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "reflectionEdges", nullptr, nullptr, &s.reflectionEdges, nullptr, 0.0f, 1.0f },
     // Blend sliders, what a mix sets
     { "shadowWeight", &s.weights[0], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "diffuseWeight", &s.weights[1], nullptr, nullptr, nullptr, 0.0f, 1.0f },
@@ -185,6 +197,7 @@ static std::vector<PresetField> presetFields(Settings& s) {
     { "reflectionsWeight", &s.weights[4], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "rimWeight", &s.weights[5], nullptr, nullptr, nullptr, 0.0f, 1.0f },
     { "toneMappingWeight", &s.toneMappingWeight, nullptr, nullptr, nullptr, 0.0f, 1.0f },
+    { "naturalBlend", nullptr, nullptr, &s.naturalBlend, nullptr, 0.0f, 1.0f },
   };
 }
 
@@ -275,7 +288,8 @@ bool validPresetName(const std::string& name) {
 // so a file saved before a setting existed (the band colors or the rim light, for example) still
 // loads.
 // A line that can not be read is skipped and counted. An unknown name ends the current preset, so
-// a mistyped "preset" line can not let the next settings change the preset before it.
+// a mistyped "preset" line can not let the next settings change the preset before it. Names of
+// settings the program no longer has (see OLD_PRESET_KEYS) are skipped quietly.
 std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& message) {
   std::vector<SavedPreset> presets;
   message = "";
@@ -297,6 +311,15 @@ std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& 
     std::istringstream line(text);
     std::string key;
     if (!(line >> key) || key[0] == '#') {
+      continue;
+    }
+    bool old = false;
+    for (const char* oldKey : OLD_PRESET_KEYS) {
+      if (key == oldKey) {
+        old = true;
+      }
+    }
+    if (old) {
       continue;
     }
 
@@ -420,7 +443,7 @@ bool writeSavedPresets(const std::string& path, const std::vector<SavedPreset>& 
 }
 
 
-// A saved preset made from the current settings: the 34 values of the list, the rest at defaults
+// A saved preset made from the current settings: the 38 values of the list, the rest at defaults
 SavedPreset makeSavedPreset(const std::string& name, const Settings& settings) {
   SavedPreset preset = { name, Settings() };
   // presetFields needs a Settings it can point into, so it gets a copy

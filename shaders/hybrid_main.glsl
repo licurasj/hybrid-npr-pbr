@@ -72,6 +72,52 @@ vec3 mappedNormal(vec3 N, vec3 texel, vec2 uv) {
 }
 
 
+// Reflections for Natural blend: the realistic reflection of a metal turns into the toon one
+// Instead of mixing two different pictures (a sharp reflection and a blurrier toon one, which
+// shows two suns at weight 0.5), the metal part is read once with inputs that all move with the
+// weight w: the blur level from the realistic one to the toon one, the normal from the realistic
+// one to the plain one, the Fresnel part from the realistic one (with the occlusion) to the base
+// color times the Reflection share, the brightness from the sky's own to the toon steps, whose
+// edges are extra soft at low weight (soft, see naturalSoftness).
+// The non-metal part has no toon reflection, so it fades out as in the plain mix: its realistic
+// reflection times 1 - w. That is a second read of the map.
+// The step edge width is taken from the read along the plain normal (stepWidth): the realistic
+// normal may come from a normal map worked out with dFdx, and a width of that would be a change
+// of a change, which GLSL leaves undefined.
+// It is used only between the ends, so weight 0 and 1 give exactly the realistic and the toon
+// reflection. Only the prefiltered method has the maps for it.
+// s is the realistic surface, mirror the toon surface with the plain normal, share the toon
+// reflection's share (see reflectionShare).
+vec3 reflectionsNatural(Surface s, Surface mirror, float share, float w, float soft) {
+  float NdotV = clamp(dot(s.N, s.V), 0.0, 1.0);
+  float roughness = clamp(s.roughness, 0.0, 1.0);
+  vec3 dielectric = environmentFresnel(vec3(0.04), NdotV, roughness);
+  vec3 metal = environmentFresnel(s.baseColor, NdotV, roughness);
+  float physicalLevel = roughness * float(uPrefilteredMipCount - 1);
+  float toonLevel = toonReflectionLevel(roughness);
+
+  // Non-metal part, fading out like in the plain mix
+  vec3 physicalSky = readEnvironmentMap(uPrefilteredMap, reflect(-s.V, s.N), physicalLevel);
+  vec3 nonMetal = (1.0 - s.metallic) * dielectric * s.occlusion * physicalSky * (1.0 - w);
+
+  // Metal part, turning into the toon reflection
+  vec3 plainSky = readEnvironmentMap(uPrefilteredMap, reflect(-s.V, mirror.N), toonLevel);
+  float stepEdge = stepWidth(plainSky, soft);
+  // Halfway between two opposite normals (an odd normal map) the mix is 0 and has no direction,
+  // so the plain normal is used there
+  vec3 between = mix(s.N, mirror.N, w);
+  vec3 N = mirror.N;
+  if (dot(between, between) > 1e-8) {
+    N = normalize(between);
+  }
+  vec3 sky = readEnvironmentMap(uPrefilteredMap, reflect(-s.V, N), mix(physicalLevel, toonLevel, w));
+  vec3 shaped = mix(sky, toonSky(sky, stepEdge), w);
+  vec3 F = mix(s.metallic * metal * s.occlusion, share * s.baseColor, w);
+  vec3 metalPart = F * shaped;
+  return metalPart + nonMetal;
+}
+
+
 void main() {
   // Inputs every term receives
   Surface s;
@@ -159,7 +205,34 @@ void main() {
   vec3 diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(toon, l, shadow, vis), uWeightDiffuse);
   vec3 specular = mix(specularPhysical(s, l, shadow), specularStylized(toon, l, shadow), uWeightSpecular);
   vec3 ambient = mix(ambientPhysical(s), ambientStylized(toon, l, shadow, vis), uWeightAmbient);
-  vec3 reflections = mix(reflectionsPhysical(s), reflectionsStylized(toon), uWeightReflections);
+  // The toon reflections always use the plain normal (see reflectionsStylized)
+  Surface mirror = toon;
+  mirror.N = plainN;
+  // With toon reflections on, a metal's toon diffuse and ambient give the reflection its share
+  // (see reflectionShare). They are worked out again here, so that with toon reflections off the
+  // lines above give exactly the same numbers as before.
+  float share = reflectionShare(mirror);
+  if (uToonReflections != TOON_REFLECTIONS_OFF) {
+    float keep = 1.0 - share;
+    diffuse = mix(diffusePhysical(s, l, shadow), diffuseStylized(toon, l, shadow, vis) * keep, uWeightDiffuse);
+    ambient = mix(ambientPhysical(s), ambientStylized(toon, l, shadow, vis) * keep, uWeightAmbient);
+  }
+  // Natural blend morphs between the ends; otherwise, and with toon reflections off or a share of
+  // 0 (there is nothing to morph into), the two reflections are mixed as before. Only the morph
+  // softens the edges, so the mix and both ends keep the usual edges.
+  bool morph = uNaturalBlend && uToonReflections != TOON_REFLECTIONS_OFF && uReflectionShare > 0.0 &&
+               uEnvironmentMethod != METHOD_SIMPLE &&
+               uWeightReflections > 0.0 && uWeightReflections < 1.0;
+  vec3 reflections = mix(reflectionsPhysical(s), reflectionsStylized(mirror, share), uWeightReflections);
+  // A pixel with no metal keeps the plain mix exactly, so Natural blend changes only metals. The
+  // morph counts as much as the Reflection share, so a small share is close to the plain mix.
+  if (morph) {
+    vec3 natural = reflectionsNatural(s, mirror, share, uWeightReflections,
+                                      naturalSoftness(uWeightReflections));
+    if (s.metallic > 0.0) {
+      reflections = mix(reflections, natural, uReflectionShare);
+    }
+  }
   // The rim light has no physical version (Fresnel is already part of the physical terms), so
   // its blend goes from no rim at 0 to the full toon rim at 1.
   // It uses the plain normal unless Rim uses normal maps is ticked: the bumps of a normal map break

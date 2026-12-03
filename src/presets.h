@@ -12,7 +12,8 @@
 // be combined with any mix. Each preset sets every value of its row and nothing else, so pressing
 // it twice or after a restart gives the same values for that row.
 
-// One toon style: every setting of the NPR shading section
+// One toon style: every setting of the NPR shading section except the toon reflections, which
+// stay as they are
 struct ToonStylePreset {
   const char* name;
   const char* tip;
@@ -73,8 +74,8 @@ void applyMix(Settings& settings, const MixPreset& preset);
 
 
 // Saved presets, made with the Save current button and kept in a text file
-// A saved preset holds both rows at once: every NPR shading setting, the six blend
-// sliders and the Tone mapping slider.
+// A saved preset holds both rows at once: every NPR shading setting (the toon reflections
+// too), the six blend sliders, the Tone mapping slider and the Natural blend tick.
 // Only those settings of values are used; the rest of it stays at the defaults.
 struct SavedPreset {
   std::string name;

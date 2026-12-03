@@ -67,12 +67,13 @@ static void setMethodUniforms(GLuint program, const EnvironmentMap& environment,
 }
 
 
-// Uniforms of the toon ambient, only the hybrid program has them
+// Uniforms of the toon ambient and the toon reflections, only the hybrid program has them
+// Natural blend goes here too, as for now it changes only the toon reflections.
 // From sky reads the irradiance map, From sky, banded the sky's 9 fill light numbers. When the
 // map is missing because its shader did not load, the flat color is used for both, to keep it
 // simple.
-static void setToonAmbientUniforms(GLuint program, const EnvironmentMap& environment,
-                                   const Settings& settings) {
+static void setToonEnvironmentUniforms(GLuint program, const EnvironmentMap& environment,
+                                       GLuint brdfLookupTable, const Settings& settings) {
   int toonAmbient = (environment.irradiance != 0) ? settings.toonAmbient : TOON_AMBIENT_FLAT;
   setUniform(program, "uToonAmbient", toonAmbient);
   // The ambient color is picked by eye, so it is turned into a linear value like the base color
@@ -81,6 +82,15 @@ static void setToonAmbientUniforms(GLuint program, const EnvironmentMap& environ
   setUniform(program, "uBrightestFill", environment.brightestFill);
   // The 9 numbers of the sky's fill light go in as one array of 9 colors
   glUniform3fv(glGetUniformLocation(program, "uSkyLight"), SKY_LIGHT_COUNT, &environment.skyLight[0].x);
+
+  // Toon reflections read the prefiltered map, so they are off when it is missing
+  int toonReflections = (environment.prefiltered != 0) ? settings.toonReflections : TOON_REFLECTIONS_OFF;
+  setUniform(program, "uToonReflections", toonReflections);
+  setUniform(program, "uReflectionShare", settings.reflectionShare);
+  // Edges reflect more reads the BRDF lookup table, so it is off when the table is missing
+  bool reflectionEdges = settings.reflectionEdges && brdfLookupTable != 0;
+  setUniform(program, "uReflectionEdges", reflectionEdges ? 1 : 0);
+  setUniform(program, "uNaturalBlend", settings.naturalBlend ? 1 : 0);
 }
 
 
@@ -529,7 +539,7 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, const Mode
   setUniform(program, "uShadowNormalOffset", shadowNormalOffset(model, settings, shadowMap.size));
   setEnvironmentUniforms(program, environment, settings);
   setMethodUniforms(program, environment, brdfLookupTable, settings);
-  setToonAmbientUniforms(program, environment, settings);
+  setToonEnvironmentUniforms(program, environment, brdfLookupTable, settings);
 
   // The sky is drawn only in the normal picture. Debug views keep the plain background,
   // so the values they show are not mixed up with the sky.

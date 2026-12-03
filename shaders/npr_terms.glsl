@@ -1,6 +1,6 @@
 // Stylized side of the hybrid shader
 // Toon diffuse in flat bands, a flat highlight whose size follows the roughness, the toon
-// ambient and a rim light along the outline.
+// ambient, a rim light along the outline and the toon reflections of metals.
 
 
 // Uniforms used only by the stylized side
@@ -26,6 +26,10 @@ uniform float uRimWidth;            // how far the rim reaches in from the outli
 uniform float uRimStrength;         // 1 is as bright as a white surface facing the light
 uniform bool uRimLitSideOnly;       // when on, the rim shows only where the light reaches
 uniform bool uRimUsesNormalMaps;    // when on, the rim uses the toon normal with the normal map
+uniform int uToonReflections;       // toon reflections of metals, see TOON_REFLECTIONS_OFF below
+uniform float uReflectionShare;     // part of a metal's toon shading the reflection takes, 0 to 1
+uniform bool uReflectionEdges;      // when on, the share grows toward the outline (see reflectionShare)
+uniform bool uNaturalBlend;         // when on, the Hybrid view morphs the terms instead of cross-fading
 
 // Smallest roughness the stylized highlight uses
 // Below about 0.15 the highlight would be smaller than a pixel, so smooth surfaces get a small
@@ -46,6 +50,28 @@ const float MAX_FADE_WIDTH = 0.02;
 const int TOON_AMBIENT_FLAT = 0;
 const int TOON_AMBIENT_SKY = 1;
 const int TOON_AMBIENT_SKY_BANDED = 2;
+
+// Entries of the toon reflections menu
+// The same numbers are in src/settings.h (TOON_REFLECTIONS_OFF and the others); change both together.
+const int TOON_REFLECTIONS_OFF = 0;
+const int TOON_REFLECTIONS_PLAIN = 1;
+const int TOON_REFLECTIONS_STEPPED = 2;
+
+// Lowest blur level of the prefiltered map the toon reflections read
+// A mirror-smooth metal reading the sharp image breaks the sky into many small islands whose
+// edges flicker while the camera moves. From level 2 up the sky is one calm shape. Rougher metals
+// (roughness above 0.4 with 6 levels) read their own, blurrier level, so they get broader steps.
+const float TOON_MIN_REFLECTION_LEVEL = 2.0;
+
+// Part of the sky's brightest fill light that counts as the lit end of the reflection's steps
+// The reflection of one direction is much darker than the fill light, which adds up a whole half
+// of the sky around the sun, so with the full value almost everything landed in the dark band.
+// Our own pick, tried by eye on the five skies.
+const float REFLECTION_REFERENCE = 0.5;
+
+// Extra softness of the toon edges at Hybrid weight 0 when Natural blend is on, in each edge's
+// own units (a ramp position, for example). It shrinks to 0 at weight 1.
+const float NATURAL_SOFTNESS = 0.25;
 
 // Smallest brightness the banded ambient divides by
 // A black sky (or Intensity 0) would otherwise divide by 0.
@@ -379,7 +405,100 @@ vec3 ambientStylized(Surface s, Light l, float shadow, float vis) {
   return skyColor * band * brightest * s.baseColor;
 }
 
-// No stylized reflections yet, so moving the Reflections slider toward NPR fades them out
-vec3 reflectionsStylized(Surface s) {
-  return vec3(0.0);
+// Extra half width of the toon edges for the Hybrid weight w of a term
+// With Natural blend on, the edges are wide and soft at low weight and sharpen to their usual
+// width at weight 1 (where this is 0). Off, it is always 0 and nothing changes.
+float naturalSoftness(float w) {
+  if (uNaturalBlend) {
+    return NATURAL_SOFTNESS * (1.0 - w);
+  }
+  return 0.0;
+}
+
+// Blur level of the prefiltered map for the toon reflections: the realistic level (roughness 0
+// reads the sharp image, roughness 1 the blurriest), but at least TOON_MIN_REFLECTION_LEVEL
+float toonReflectionLevel(float roughness) {
+  float level = clamp(roughness, 0.0, 1.0) * float(uPrefilteredMipCount - 1);
+  return max(level, TOON_MIN_REFLECTION_LEVEL);
+}
+
+// Brightness that counts as the lit end of the reflection's steps: REFLECTION_REFERENCE times the
+// sky's brightest fill light (at least MIN_FILL, so a black sky does not divide by 0)
+float skyReference() {
+  return REFLECTION_REFERENCE * max(uBrightestFill * uEnvironmentIntensity, MIN_FILL);
+}
+
+// Position of a sky color c in the ramp's bands for Stepped sky: its brightness divided by the
+// reference brightness
+float skyStepPosition(vec3 c) {
+  return luminance(c) / skyReference();
+}
+
+// A sky color c with its brightness cut into the ramp's steps, the hue kept
+// The same idea as From sky, banded: the band gain at the position (brightness times band color)
+// times the reference gives the new brightness, and the color with brightness 1 gives the hue.
+// w is the half width of the step edges, worked out by the caller from the read along the plain
+// normal (see stepWidth), so no width is ever taken of a value that already used dFdx.
+vec3 skySteps(vec3 c, float w) {
+  float reference = skyReference();
+  float brightness = luminance(c);
+  return c / max(brightness, MIN_FILL) * bandGain(brightness / reference, w) * reference;
+}
+
+// Half width of the step edges for a sky color read along the plain normal, about a pixel, plus
+// soft (the extra half width of Natural blend, 0 otherwise)
+// softWidth compares with neighbouring pixels, so this is only called where every pixel runs it
+// (outside ifs, or inside ifs on a uniform, which are the same for every pixel).
+float stepWidth(vec3 plainSky, float soft) {
+  return max(softWidth(skyStepPosition(plainSky)), soft);
+}
+
+// The sky color c as the toon reflection shows it: stepped for Stepped sky, as it is for Plain sky
+vec3 toonSky(vec3 c, float w) {
+  if (uToonReflections == TOON_REFLECTIONS_STEPPED) {
+    return skySteps(c, w);
+  }
+  return c;
+}
+
+// Share of a metal's toon shading that its reflection takes over, s in
+// toon metal = (1 - s) x (toon diffuse + toon ambient) + s x reflection
+// This keeps the sum at or below the larger of the two parts, the way a real metal's mirror takes
+// light that is then not also spread out as diffuse. s is the Reflection share times metallic,
+// so non-metals keep their toon shading and get no reflection, and part-metal pixels get part
+// of it.
+// With "Edges reflect more" the share is raised toward the outline, where a real metal mirrors
+// most: share x (1 + (1 - share) x edge), at most 1. edge is the environment Fresnel of the
+// realistic side with F0 = 0, which is about 0 where the surface faces the camera and grows toward
+// the outline (less on rough surfaces). So a share of 0 stays 0 and a share of 1 stays 1.
+// The caller passes the surface with the plain normal, like for the reflection itself.
+// Off gives 0, so nothing is taken away.
+float reflectionShare(Surface s) {
+  if (uToonReflections == TOON_REFLECTIONS_OFF) {
+    return 0.0;
+  }
+  float share = uReflectionShare;
+  if (uReflectionEdges) {
+    float NdotV = clamp(dot(s.N, s.V), 0.0, 1.0);
+    float roughness = clamp(s.roughness, 0.0, 1.0);
+    float edge = environmentFresnel(vec3(0.0), NdotV, roughness).r;
+    share = share * (1.0 + (1.0 - share) * edge);
+  }
+  return clamp(share, 0.0, 1.0) * s.metallic;
+}
+
+// Toon reflections: the sky seen in a metal, read like the realistic reflection but blurrier
+// (toonReflectionLevel) and, for Stepped sky, cut into the ramp's steps (toonSky)
+// The reflection is multiplied by share (from reflectionShare, metallic already in it) times the
+// base color, as a metal reflects its own color. Non-metals have a share of 0. The toon side has
+// no occlusion here, like its ambient. The caller passes the surface with the plain normal: the
+// bumps of a normal map would fray every step border.
+// Off gives no reflection, so moving the Reflections slider toward NPR fades the realistic one out.
+vec3 reflectionsStylized(Surface s, float share) {
+  if (uToonReflections == TOON_REFLECTIONS_OFF) {
+    return vec3(0.0);
+  }
+  vec3 R = reflect(-s.V, s.N);
+  vec3 sky = readEnvironmentMap(uPrefilteredMap, R, toonReflectionLevel(s.roughness));
+  return share * s.baseColor * toonSky(sky, stepWidth(sky, 0.0));
 }

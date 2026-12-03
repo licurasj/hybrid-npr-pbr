@@ -511,7 +511,10 @@ static bool nprChanged(const Settings& s, const Settings& d) {
          s.rimOn != d.rimOn || colorChanged(s.rimColor, d.rimColor) ||
          sliderChanged(s.rimWidth, d.rimWidth, VALUE_FORMAT) ||
          sliderChanged(s.rimStrength, d.rimStrength, VALUE_FORMAT) ||
-         s.rimLitSideOnly != d.rimLitSideOnly || s.rimUsesNormalMaps != d.rimUsesNormalMaps;
+         s.rimLitSideOnly != d.rimLitSideOnly || s.rimUsesNormalMaps != d.rimUsesNormalMaps ||
+         s.toonReflections != d.toonReflections ||
+         sliderChanged(s.reflectionShare, d.reflectionShare, VALUE_FORMAT) ||
+         s.reflectionEdges != d.reflectionEdges;
 }
 
 static bool blendChanged(const Settings& s, const Settings& d) {
@@ -521,6 +524,7 @@ static bool blendChanged(const Settings& s, const Settings& d) {
     }
   }
   return sliderChanged(s.toneMappingWeight, d.toneMappingWeight, VALUE_FORMAT) ||
+         s.naturalBlend != d.naturalBlend ||
          s.realisticNormalMaps != d.realisticNormalMaps || s.toonNormalMaps != d.toonNormalMaps ||
          sliderChanged(s.normalStrength, d.normalStrength, VALUE_FORMAT);
 }
@@ -604,6 +608,9 @@ static void resetNpr(Settings& s, const Settings& d) {
   s.rimStrength = d.rimStrength;
   s.rimLitSideOnly = d.rimLitSideOnly;
   s.rimUsesNormalMaps = d.rimUsesNormalMaps;
+  s.toonReflections = d.toonReflections;
+  s.reflectionShare = d.reflectionShare;
+  s.reflectionEdges = d.reflectionEdges;
 }
 
 static void resetBlend(Settings& s, const Settings& d) {
@@ -611,6 +618,7 @@ static void resetBlend(Settings& s, const Settings& d) {
     s.weights[i] = d.weights[i];
   }
   s.toneMappingWeight = d.toneMappingWeight;
+  s.naturalBlend = d.naturalBlend;
   s.realisticNormalMaps = d.realisticNormalMaps;
   s.toonNormalMaps = d.toonNormalMaps;
   s.normalStrength = d.normalStrength;
@@ -716,12 +724,16 @@ static void saveCurrentPreset(const Settings& settings, char* nameBox, const Mat
 
 
 // A collapsible part inside a section, such as Presets or Materials in the Blend section
-// It starts closed and keeps its open state while the program runs. Its contents are not
-// indented, so the sliders inside keep the full panel width. The label may end in "###id" to
-// keep the same ID (and open state) when the shown text changes.
-static bool subPart(const char* label) {
-  return ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_NoTreePushOnOpen |
-                                      ImGuiTreeNodeFlags_SpanAvailWidth);
+// It starts closed (or open with startOpen) and keeps its open state while the program runs.
+// Its contents are not indented, so the sliders inside keep the full panel width. The label may
+// end in "###id" to keep the same ID (and open state) when the shown text changes.
+static bool subPart(const char* label, bool startOpen = false) {
+  ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                             ImGuiTreeNodeFlags_SpanAvailWidth;
+  if (startOpen) {
+    flags |= ImGuiTreeNodeFlags_DefaultOpen;
+  }
+  return ImGui::TreeNodeEx(label, flags);
 }
 
 
@@ -1301,7 +1313,8 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     sliderWithBox("Ambient", &settings.weights[3], defaults.weights[3], 0.0f, 1.0f, VALUE_FORMAT,
                   blendTip);
     sliderWithBox("Reflections", &settings.weights[4], defaults.weights[4], 0.0f, 1.0f, VALUE_FORMAT,
-                  "0 = PBR, 1 = NPR\nNPR has no reflections yet, so toward NPR they fade out");
+                  "0 = PBR, 1 = NPR\nWith Look Off under NPR shading > Reflections, NPR has none,\n"
+                  "so toward NPR they fade out");
     // Greyed out while the rim is off, as it changes nothing then; the value is kept
     ImGui::BeginDisabled(!settings.rimOn);
     sliderWithBox("Rim", &settings.weights[5], defaults.weights[5], 0.0f, 1.0f, VALUE_FORMAT,
@@ -1319,6 +1332,24 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                   "0 = PBR, 1 = NPR\nGreyed out while NPR uses tone mapping is ticked,\n"
                   "as both ends are the same then");
     ImGui::EndDisabled();
+
+    // Natural blend turns the PBR version of a term into the NPR one instead of mixing the two
+    // pictures. For now only the reflections do that, so it is greyed out while the toon
+    // reflections are off or missing, and with the Simple method, which has no maps to morph
+    // with; its reset arrow stays usable.
+    bool toonReflectionsShown = settings.toonReflections != TOON_REFLECTIONS_OFF &&
+                                settings.prefilteredMapReady;
+    bool prefilteredUsed = settings.environmentMethod == METHOD_PREFILTERED &&
+                           settings.prefilteredMethodReady;
+    ImGui::BeginDisabled(!toonReflectionsShown || !prefilteredUsed);
+    ImGui::Checkbox("Natural blend", &settings.naturalBlend);
+    ImGui::SetItemTooltip("Turn the PBR reflection into the toon one as the Reflections slider moves\n"
+                          "(blur, steps and color move together) instead of mixing two pictures.\n"
+                          "Needs the Prefiltered method in Environment.\n"
+                          "Greyed out while Look is Off under NPR shading > Reflections,\n"
+                          "and with the Simple method");
+    ImGui::EndDisabled();
+    resetArrow("Natural blend", &settings.naturalBlend, defaults.naturalBlend);
 
     // Normal maps of a model file or a sphere material, for each side on its own, and how strong
     // they are (the Plain sphere has no normal map)
@@ -1645,6 +1676,52 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                           "like painted toon art.\n"
                           "Off, it is one shape that ends only where the light stops reaching");
     resetArrow("Follows ramp bands", &settings.highlightFollowsRamp, defaults.highlightFollowsRamp);
+
+    // Toon reflections: metals reflect the sky, as flat steps or as it is
+    // A part that starts open but can fold. The Look menu stays outside the fold, so the
+    // reflections can be turned on quickly; the finer settings below it fold away. The menu
+    // order matches TOON_REFLECTIONS_OFF and the others.
+    bool reflectionsOpen = subPart("Reflections###toonReflections", true);
+    ImGui::PushID("Reflections");
+    // Without the prefiltered map (its shader did not load) the reflections stay off, so all
+    // three controls are greyed out then; the reset arrows stay usable
+    ImGui::BeginDisabled(!settings.prefilteredMapReady);
+    ImGui::Combo("Look", &settings.toonReflections, "Off\0Plain sky\0Stepped sky\0");
+    ImGui::SetItemTooltip("How metals reflect the sky on the toon side.\n"
+                          "Plain sky: the blurred sky as it is, like many toon shaders.\n"
+                          "Stepped sky: the sky's brightness cut into the ramp's bands,\n"
+                          "with the band colors (our own experiment).\n"
+                          "Non-metals never reflect here.\n"
+                          "Greyed out if the blurred sky maps could not be made");
+    ImGui::EndDisabled();
+    resetArrow("Look", &settings.toonReflections, defaults.toonReflections);
+    if (reflectionsOpen) {
+      // These change nothing while the reflections are off. The tick's reset arrow stays usable;
+      // the slider's arrow is greyed out with it, like the rim settings below
+      bool reflectionsUsed = settings.toonReflections != TOON_REFLECTIONS_OFF &&
+                             settings.prefilteredMapReady;
+      ImGui::BeginDisabled(!reflectionsUsed);
+      // The label is longer than most, so the slider leaves it the room it needs
+      ImGui::PushItemWidth(widthForLongLabel("Reflection share"));
+      sliderWithBox("Reflection share", &settings.reflectionShare, defaults.reflectionShare,
+                    0.0f, 1.0f, VALUE_FORMAT,
+                    "How much of a metal's toon shading its reflection takes over.\n"
+                    "0 is the same as Look Off, 1 shows only the reflection on fully metal parts.\n"
+                    "In between the two are shared, so the sum is never more than the larger one.\n"
+                    "Non-metals never reflect here");
+      ImGui::PopItemWidth();
+      // It also reads the BRDF lookup table, so it is greyed out on its own when that is missing
+      ImGui::BeginDisabled(!settings.lookupTableReady);
+      ImGui::Checkbox("Edges reflect more", &settings.reflectionEdges);
+      ImGui::SetItemTooltip("Raise the share toward the outline, as a real metal mirrors more there\n"
+                            "(more on smooth metals; a share of 0 or 1 stays as it is).\n"
+                            "The edge then mirrors the horizon and ground, often darker.\n"
+                            "Greyed out if the lookup table could not be made");
+      ImGui::EndDisabled();
+      ImGui::EndDisabled();
+      resetArrow("Edges reflect more", &settings.reflectionEdges, defaults.reflectionEdges);
+    }
+    ImGui::PopID();
 
     // The rim light is a bright edge where the surface turns away from the camera
     // The ID keeps this Strength apart from the highlight's Strength above.

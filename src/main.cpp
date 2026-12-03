@@ -676,6 +676,11 @@ int main(int argc, char** argv) {
       shownEnvironment = settings.environmentChoice;
       buildEnvironmentLighting(environment, shaderFolder, emptyVertexArray);
     }
+    // Tell the panel which maps are there (a shader that did not load leaves a map out)
+    settings.prefilteredMapReady = environment.prefiltered != 0;
+    settings.prefilteredMethodReady = environment.irradiance != 0 && environment.prefiltered != 0 &&
+                                      brdfLookupTable != 0;
+    settings.lookupTableReady = brdfLookupTable != 0;
 
     // Load the sphere's texture set the first time it is picked
     // If it cannot be read, the menu goes back to Plain and the panel says why.

@@ -34,6 +34,17 @@ const int TOON_AMBIENT_FLAT = 0;
 const int TOON_AMBIENT_SKY = 1;
 const int TOON_AMBIENT_SKY_BANDED = 2;
 
+// Entries of the toon reflections menu
+// shaders/npr_terms.glsl has the same numbers (TOON_REFLECTIONS_OFF and the others); change both together.
+const int TOON_REFLECTIONS_OFF = 0;
+const int TOON_REFLECTIONS_PLAIN = 1;
+const int TOON_REFLECTIONS_STEPPED = 2;
+
+// Starting value of the Reflection share: the part of a metal's toon shading that its toon
+// reflection takes over (0 keeps the toon shading, 1 shows only the reflection)
+// Picked by eye; 0.75 makes gold read as gold in the sun and still shows the light side.
+const float DEFAULT_REFLECTION_SHARE = 0.75f;
+
 // Entries of the shadow map size menu, the side of the square depth image in texels
 const int SHADOW_MAP_SIZE_COUNT = 3;
 const int SHADOW_MAP_SIZES[SHADOW_MAP_SIZE_COUNT] = { 1024, 2048, 4096 };
@@ -187,6 +198,15 @@ struct Settings {
   // Whether the rim uses the normal map (then it follows Toon normal maps); off it uses the plain
   // normal, which gives a clean ring instead of specks on bumpy surfaces
   bool rimUsesNormalMaps = false;
+  // Toon reflections: metals reflect the sky on the toon side, see TOON_REFLECTIONS_OFF above
+  // Off by default, so the toon picture stays as it was until it is turned on. Plain sky shows the
+  // reflection as it is, Stepped sky cuts its brightness into the ramp's steps.
+  int toonReflections = TOON_REFLECTIONS_OFF;
+  // Part of a metal's toon diffuse and ambient that its reflection takes over, 0 to 1:
+  // toon metal = (1 - share) x toon shading + share x reflection (times metallic)
+  float reflectionShare = DEFAULT_REFLECTION_SHARE;
+  // Whether the share grows toward the outline, as a real metal mirrors more at grazing angles
+  bool reflectionEdges = false;
 
   // Blend weights for shadow, diffuse, specular, ambient, reflections and rim
   // 0 is physical and 1 is stylized. The rim has no physical version, so 0 there is no rim.
@@ -196,6 +216,10 @@ struct Settings {
   // 0 shows it like the PBR view and 1 like the NPR view.
   // When the NPR view uses tone mapping too, both ends are the same.
   float toneMappingWeight = 0.5f;
+
+  // Natural blend: instead of mixing the PBR and the NPR picture of a term, the Hybrid view turns
+  // one into the other (for now only the toon reflections; with this off they are mixed)
+  bool naturalBlend = false;
 
   // Blend sliders of each material, one list per model file, found by the file's path
   // They are kept while the program runs, so switching back to a model brings its values back.
@@ -208,6 +232,14 @@ struct Settings {
   // How strongly the picked material is tinted right now, from 0 (not at all) to 1
   // The Flash selected button sets it to 1 and the panel lets it fade out again.
   float flashStrength = 0.0f;
+
+  // Whether the maps made at startup could be built, set by the program each frame so the panel
+  // can grey out what would change nothing without them: the toon reflections read the
+  // prefiltered map, and the prefiltered method needs all three maps (else Simple is used)
+  bool prefilteredMapReady = true;
+  bool prefilteredMethodReady = true;
+  // Edges reflect more reads the BRDF lookup table, so it needs that one too
+  bool lookupTableReady = true;
 
   // Which views are shown side by side, in the order of the view mode menu
   // 0 shows PBR, Hybrid and NPR side by side.
