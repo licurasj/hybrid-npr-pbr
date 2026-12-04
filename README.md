@@ -321,7 +321,8 @@ sphere and the sphere grid have no materials list.
   and does that too, together with the model-wide sliders, and the panel's Reset all clears the
   per-material values of every model.
 - The values are kept for each model file while the viewer runs: switch to another model and back,
-  and they are still there. They are not saved when you close the viewer.
+  and they are still there. They are not saved when you close the viewer, unless you keep them in a
+  setup (see Model setups below).
 
 ### Loading a model
 
@@ -341,6 +342,60 @@ values and textures.
 
 "Sphere grid" shows 7 x 7 spheres for checking the PBR shading: metallic goes from 0 in the bottom
 row to 1 in the top row, and roughness from 0 on the left to 1 on the right.
+
+### Model setups
+
+A setup is a snapshot of nearly the whole panel for one model, so a prepared view comes back in one
+click. Open **Setups** under the Model menu. It lists the setups of the model that is shown, in two
+groups:
+
+- **Ready-made** setups come with the repository in `assets/ready-made-setups.txt`: three for
+  FlightHelmet (realistic leather on a toon helmet, the Test1 look with a blend for each material,
+  and two realistic materials), a gold sphere with toon reflections and a close-up of the sphere
+  grid's shadows. The viewer only reads that file.
+- **Saved** setups are your own. Type a name (up to 32 bytes, like a saved preset) in the box and
+  click **Save setup** (or press Enter). Saving again with the same name for the same model replaces
+  it. Right-click a saved setup and pick **Delete** to remove it; there is no rename.
+
+Clicking a setup sets everything a Style sets (see Presets above) plus the tone curve, exposure,
+the sky and its rotation, the light, the shadows (on, Softness, Bias), the view mode, the sphere
+material and the Material section's color, metallic and roughness, Smooth cut-out edges, Realistic
+normal maps, Normal strength, the environment Method and the camera (orbit or fly, its angles,
+distance and the point it looks at). It also sets the materials: each material that had Own blend
+or Own outline ticked when you saved gets those values back, and every other material goes back to
+the model-wide sliders and the common outline. A setup leaves out the debug view, the shadow map
+size, the grid, ground and axes, the fly speed and which material is picked in the list.
+
+A setup belongs to a model by its name in the Model menu (the file name with its extension, or
+"Sphere" and "Sphere grid"), never by its folder, so two model files with the same name share their
+setups. Clicking a setup does not switch the model. Materials are found by their name. When the
+model has that name more than once, the material with the stored number is used if it has the
+name; a material without a name is found by its number. A material that is not found is skipped,
+and the panel says how many ("2 material(s) of this setup were not found") until you click another
+setup or switch models. That happens when the model file was changed after you saved.
+
+Saved setups are kept in `saved-setups.txt` next to `saved-presets.txt`. The file is ignored by
+Git, so it stays on your machine, also for models you are not allowed to share. It is plain text
+like the saved presets: a `setup <name>` line, a `model <name>` line, one `setting value` line per
+value and one `material` line per material. A value that is missing keeps its default, numbers are
+pulled into their slider's range, and lines the viewer can not read are skipped with a note in the
+panel. Saving writes the setups you did not touch back as they were (line endings aside), so the
+setups of other models stay as they are. A setup the viewer can not read at all (no `model` line,
+a bad name, or an older copy of a setup with the same name) and comments at the top of the file are
+removed the next time it saves. A material whose name has a tab or a line break, or is over 255 bytes, is left out of a
+new setup, and the panel says so. The viewer reads at most 1,000 setups (Save setup adds no new one past that) and lines up to 4 KB; for a
+larger saved file it reads only the start and turns Save setup and Delete off, so the rest is never
+lost.
+
+The saved setups and the saved presets are read once when the viewer starts. If two viewer windows
+are open, close the others before saving or deleting a setup or a preset, or the last one to save
+overwrites what the others saved. While the viewer writes either file it briefly keeps the old one
+as `saved-setups.txt.old` (or `saved-presets.txt.old`); if the program stops at that moment, the
+next start reads the `.old` file.
+
+Files you copy into `assets/models/` are ignored by Git too, so a model that is not yours to share
+never ends up in the repository by accident. To add a new public sample model on purpose, add it by
+name with `git add -f assets/models/<file>`; the samples already in the repository stay tracked.
 
 ### Sphere materials
 

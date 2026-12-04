@@ -14,6 +14,7 @@
 #include <string>
 
 #include "presets.h"
+#include "setups.h"
 
 
 // Panel width and text size before scaling for the monitor
@@ -57,6 +58,26 @@ char newPresetName[SAVED_PRESET_NAME_MAX + 1] = "";
 // The name box of the material editor's Presets part, kept apart so typing in one box does not
 // show up in the other
 char newMaterialPresetName[SAVED_PRESET_NAME_MAX + 1] = "";
+
+// Model setups: the ready-made ones from the assets folder (never written), the saved ones and
+// the file they are kept in
+std::vector<ModelSetup> readyMadeSetups;
+std::vector<ModelSetup> savedSetups;
+std::string savedSetupsPath;
+// What reading the files at start found (skipped lines, a file too large); it stays until the
+// next start, because saving does not change it
+std::string setupsFileNote;
+// When the saved file was too large to read whole, Save setup and Delete are off, so the part that
+// was read can never replace the whole file
+bool savedSetupsTooLarge = false;
+// A message from the last Save setup or Delete
+std::string setupsMessage;
+// Text in the name box next to the Save setup button
+char newSetupName[SAVED_PRESET_NAME_MAX + 1] = "";
+// How many materials of the last clicked setup the shown model did not have, and for which model
+// the setup was clicked, so the note goes away with another model
+int setupMaterialsNotFound = 0;
+std::string setupClickedModel;
 
 
 // Size factor of the main monitor
@@ -701,6 +722,25 @@ void loadSavedPresetList(const std::string& path) {
 }
 
 
+// Read the ready-made and the saved setups at start; a note says when lines were skipped
+void loadSetupLists(const std::string& readyMadePath, const std::string& savedPath) {
+  std::string readyMadeMessage;
+  std::string savedMessage;
+  bool readyMadeTooLarge = false;
+  readyMadeSetups = loadSetups(readyMadePath, readyMadeMessage, readyMadeTooLarge);
+  savedSetupsPath = savedPath;
+  savedSetups = loadSetups(savedPath, savedMessage, savedSetupsTooLarge);
+  if (savedSetupsTooLarge) {
+    savedMessage += "\nSave setup and Delete are off, so the rest of the file is not lost";
+  }
+  setupsFileNote = readyMadeMessage;
+  if (!readyMadeMessage.empty() && !savedMessage.empty()) {
+    setupsFileNote += "\n";
+  }
+  setupsFileNote += savedMessage;
+}
+
+
 // Save the NPR shading and blend settings under the name in the given name box
 // A preset with the same name is replaced, so saving under the same name again updates it.
 // With a material, its seven blend sliders are saved in place of the model-wide ones.
@@ -921,6 +961,152 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
         "(with the model-wide NPR shading and Tone mapping, so it works above too)");
   if (!savedPresetsMessage.empty()) {
     ImGui::TextWrapped("%s", savedPresetsMessage.c_str());
+  }
+  ImGui::PopID();
+}
+
+
+// Save the current settings, camera and material values as a setup for the shown model, under
+// the name in the name box
+// A setup of this model with the same name is replaced; the setups of other models stay as they are.
+static void saveSetup(const Settings& settings, const Camera& camera, const std::string& modelName,
+                      const std::vector<std::string>& materialNames) {
+  // The name without the spaces around it
+  std::string name = newSetupName;
+  name.erase(0, name.find_first_not_of(' '));
+  name.erase(name.find_last_not_of(' ') + 1);
+  if (!validSetupName(name)) {
+    setupsMessage = "Type a name of 1 to " + std::to_string(SAVED_PRESET_NAME_MAX) +
+                    " bytes (fewer letters in scripts like Chinese), without ##";
+    return;
+  }
+  // As with the saved presets, the new list is only kept when the file was written
+  int leftOut = 0;
+  ModelSetup newSetup = makeSetup(name, modelName, settings, camera, materialNames, leftOut);
+  std::vector<ModelSetup> newList = savedSetups;
+  bool replaced = false;
+  for (ModelSetup& setup : newList) {
+    if (setup.name == name && setup.model == modelName) {
+      setup = newSetup;
+      replaced = true;
+    }
+  }
+  if (!replaced) {
+    // A file with more setups would be cut off at the next start, so a new name is refused
+    if ((int)newList.size() >= SETUPS_MAX) {
+      setupsMessage = "The file already holds " + std::to_string(SETUPS_MAX) +
+                      " setups; delete one or reuse a name";
+      return;
+    }
+    newList.push_back(newSetup);
+  }
+  if (!writeSetups(savedSetupsPath, newList)) {
+    setupsMessage = "Could not write " + savedSetupsPath;
+    return;
+  }
+  savedSetups = newList;
+  setupsMessage = "";
+  if (leftOut > 0) {
+    setupsMessage = "Saved without " + std::to_string(leftOut) +
+                    " material(s) whose name has a tab, a line break or over 255 bytes";
+  }
+  newSetupName[0] = '\0';
+}
+
+
+// One button for each setup of the shown model in a list; returns the clicked one or nullptr
+// With canDelete, right-clicking a button offers Delete, and deleteIndex gets its place in the list.
+static const ModelSetup* setupButtons(const std::vector<ModelSetup>& setups, const char* caption,
+                                      const std::string& modelName, bool canDelete, int* deleteIndex) {
+  const ModelSetup* clicked = nullptr;
+  bool first = true;
+  ImGui::PushID(caption);
+  for (int i = 0; i < (int)setups.size(); i++) {
+    if (setups[i].model != modelName) {
+      continue;
+    }
+    // The caption only shows once there is something under it
+    if (first) {
+      ImGui::TextDisabled("%s", caption);
+    }
+    ImGui::PushID(i);
+    if (wrappingButton(setups[i].name.c_str(), nullptr, first)) {
+      clicked = &setups[i];
+    }
+    ImGui::SetItemTooltip("%s setup for %s\nSets the look, light, sky, camera and material values%s",
+                          caption, modelName.c_str(), canDelete ? "\nRight-click to delete" : "");
+    if (canDelete && ImGui::BeginPopupContextItem("##setupMenu")) {
+      if (ImGui::MenuItem("Delete")) {
+        *deleteIndex = i;
+      }
+      ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    first = false;
+  }
+  ImGui::PopID();
+  return clicked;
+}
+
+
+// The Setups part of the Model section: the ready-made and the saved setups of the shown model,
+// a Delete item on right-click of a saved one, and a name box with a Save setup button
+// modelName is the shown model's name in the model menu and materialNames its materials (none
+// for the sphere and the sphere grid).
+static void setupsPart(Settings& settings, Camera& camera, const std::string& modelName,
+                       const std::vector<std::string>& materialNames) {
+  ImGui::PushID("Setups");
+  int deleteIndex = -1;
+  const ModelSetup* clicked = setupButtons(readyMadeSetups, "Ready-made", modelName, false, nullptr);
+  const ModelSetup* savedClicked = setupButtons(savedSetups, "Saved", modelName,
+                                                !savedSetupsTooLarge, &deleteIndex);
+  if (savedClicked != nullptr) {
+    clicked = savedClicked;
+  }
+  if (clicked != nullptr) {
+    setupMaterialsNotFound = applySetup(*clicked, settings, camera, materialNames);
+    setupClickedModel = modelName;
+    // A hand-edited file may have the three-band edges too close together
+    keepEdgesApart(settings, false);
+  }
+  if (setupMaterialsNotFound > 0) {
+    ImGui::TextWrapped("%d material(s) of this setup were not found", setupMaterialsNotFound);
+  }
+  if (deleteIndex != -1) {
+    // As with saving, the list only changes when the file was written
+    std::vector<ModelSetup> newList = savedSetups;
+    newList.erase(newList.begin() + deleteIndex);
+    if (writeSetups(savedSetupsPath, newList)) {
+      savedSetups = newList;
+      setupsMessage = "";
+    } else {
+      setupsMessage = "Could not write " + savedSetupsPath;
+    }
+  }
+
+  // Name box and the button that saves under that name; Enter in the box saves too
+  const char* saveText = "Save setup";
+  float buttonWidth = ImGui::CalcTextSize(saveText).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttonWidth -
+                          ImGui::GetStyle().ItemSpacing.x);
+  bool enterPressed = ImGui::InputTextWithHint("##setupName", "Setup name", newSetupName,
+                                               SAVED_PRESET_NAME_MAX + 1,
+                                               ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::SetItemTooltip("Name of the setup to save, the same name replaces it");
+  ImGui::SameLine();
+  ImGui::BeginDisabled(savedSetupsTooLarge);
+  bool saveClicked = ImGui::Button(saveText);
+  ImGui::EndDisabled();
+  if ((saveClicked || enterPressed) && !savedSetupsTooLarge) {
+    saveSetup(settings, camera, modelName, materialNames);
+  }
+  ImGui::SetItemTooltip("Save the look, light, sky, camera and material values\n"
+                        "as a setup for this model under this name");
+  if (!setupsFileNote.empty()) {
+    ImGui::TextWrapped("%s", setupsFileNote.c_str());
+  }
+  if (!setupsMessage.empty()) {
+    ImGui::TextWrapped("%s", setupsMessage.c_str());
   }
   ImGui::PopID();
 }
@@ -1454,6 +1640,10 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   ImGui::NewFrame();
   clearMaterialsOnModelSwitch(settings);
   applyClickedStyle(settings);
+  // The note about a setup's missing materials is only for the model it was clicked on
+  if (modelNames[settings.modelChoice] != setupClickedModel) {
+    setupMaterialsNotFound = 0;
+  }
 
   // The panel fills the right side of the window from top to bottom
   // and the scene is drawn in the space to its left.
@@ -1720,6 +1910,13 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
       ImGui::EndCombo();
     }
     resetArrow("Model", &settings.modelChoice, defaults.modelChoice);
+
+    // Setups of the shown model, right under the menu that picks it
+    if (subPart("Setups###setups")) {
+      static const std::vector<std::string> noMaterials;
+      setupsPart(settings, camera, modelNames[settings.modelChoice],
+                 fileModel != nullptr ? fileModel->materialNames : noMaterials);
+    }
 
     // A texture set for the sphere, only shown while the sphere is picked
     // The main loop loads the set the first time it is picked.

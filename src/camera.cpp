@@ -6,16 +6,6 @@
 // How fast the mouse turns the camera, in degrees per pixel
 const float ORBIT_SPEED = 0.3f;
 
-// Pitch stays below straight up or down so the view never flips
-const float MAX_PITCH = 89.0f;
-
-// Closest and farthest zoom
-const float MIN_DISTANCE = 1.5f;
-const float MAX_DISTANCE = 20.0f;
-
-// Fly mode stops the camera this far from the center, well inside the far plane (100)
-const float MAX_FLY_RADIUS = 40.0f;
-
 // One wheel step in fly mode moves as far as this many seconds of flying
 const float WHEEL_FLY_TIME = 0.1f;
 

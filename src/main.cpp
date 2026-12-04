@@ -189,10 +189,11 @@ void handleMouse(GLFWwindow* window) {
   // Yaw wraps around and pitch stops short of straight up or down
   if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS) {
     settings.lightYaw += dx * LIGHT_SPEED;
-    if (settings.lightYaw > 180.0f) {
+    // A fast drag can move it by more than a whole turn in one frame
+    while (settings.lightYaw > 180.0f) {
       settings.lightYaw -= 360.0f;
     }
-    if (settings.lightYaw < -180.0f) {
+    while (settings.lightYaw < -180.0f) {
       settings.lightYaw += 360.0f;
     }
     settings.lightPitch = glm::clamp(settings.lightPitch - dy * LIGHT_SPEED, -89.0f, 89.0f);
@@ -567,6 +568,9 @@ int main(int argc, char** argv) {
   if (!std::filesystem::is_directory(assetFolder)) {
     assetFolder = "assets/";
   }
+
+  // The ready-made setups come with the assets, the saved ones sit next to the saved presets
+  loadSetupLists(assetFolder + "ready-made-setups.txt", shaderFolder + "../saved-setups.txt");
 
   // The model menu: the sphere and the sphere grid first, then the files in assets/models
   // modelPaths has the file of each menu entry, and an empty path for the two built in ones.

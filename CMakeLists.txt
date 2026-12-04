@@ -96,6 +96,7 @@ add_executable(viewer
   src/model.cpp
   src/presets.cpp
   src/renderer.cpp
+  src/setups.cpp
   src/shader.cpp
   src/texture.cpp
   src/ui.cpp)

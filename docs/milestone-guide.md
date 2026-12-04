@@ -2371,7 +2371,7 @@ tone mapping on):
 | Soft illustration | three bands from cool blue to warm, ambient from sky, highlight 0.5, rim 0.2 / 0.3 | off | 0.5 0.6 0 0.5 0 1 1, 0.5 | Off |
 | Comic | three bands, dark 0.1, highlight 0.6 strength 1.5, ambient Off, no rim, Stepped sky reflections | on, black, width 4 | all 1, 1 | Off |
 | Real with toon accents | default bands, rim 0.3 / 0.6 | off | 0 0 1 0 0 1 1, 0 | ACES fit |
-| Test1 | two bands, edge 0.5, dark 0.3 warm peach gray, highlight 0.6 / 0.6 follows bands, cool white rim 0.15 / 0.4, Plain sky reflections share 0.5 | on, blue gray, width 1 | 1 0.8 0.3 0.5 0.2 1 1, 0.3, Natural blend on Diffuse to Reflections | Off |
+| Test1 | two bands, edge 0.5, dark 0.3 warm peach gray, highlight 0.6 / 0.6 follows bands, cool white rim 0.15 / 0.4, Plain sky reflections share 0.5 | on, warm dark brown, width 0.6 | 1 0.8 0.3 0.5 0.2 1 1, 0.3, Natural blend on Diffuse to Reflections | Off |
 
 **Checks.** With no Style clicked the picture is the same as before this part, pixel for pixel, in
 every view mode and a few debug views, with and without shadows. Each Style gives the same
@@ -2381,6 +2381,105 @@ click changes nothing. The light,
 shadows, view, camera, model and material values stay exactly as they were. The reset arrows,
 Reset all, the Toon style and Mix buttons and saved presets work as before; resets go to the
 program defaults.
+
+---
+
+## Model setups (Both)
+
+**What gets done.** A "Setups" part under the model menu in the Model section. A setup is a saved
+snapshot of nearly the whole panel for one model, so a prepared view for the demo opens in one
+click: the look, light, sky, camera and each material's own values. Ready-made setups for the
+sample models come with the repository; your own go to a local file that Git ignores.
+
+**Files.** `src/setups.h`, `src/setups.cpp` (new), `src/presets.h`, `src/presets.cpp`,
+`src/camera.h`, `src/camera.cpp`, `src/ui.h`, `src/ui.cpp`, `src/main.cpp`, `CMakeLists.txt`,
+`.gitignore`, `assets/ready-made-setups.txt` (new). No shader change.
+
+**How.**
+
+1. **One list of values.** `setupFields(settings, camera)` starts with the saved preset list
+   (`presetFields`, now shared from `presets.h` together with `readField`, `writeField`,
+   `numberText` and the temporary-file write) and adds the tone curve, exposure, the sky, the
+   sphere material with color, metallic and roughness, Smooth cut-out edges, the view mode, the
+   light, the shadows, Realistic normal maps, Normal strength and five camera lines (`cameraMode`,
+   `cameraYaw`, `cameraPitch`, `cameraDistance`, `cameraTarget`). Making, reading, writing and
+   applying a setup all go through this one list, so a new value is one more line there.
+2. **The file.** The same text format as `saved-presets.txt`: `setup <name>`, `model <name>`, one
+   `key value` line per field and one `material` line per material with its number, Own blend,
+   seven weights, Own outline, outline color, width factor and the name last (names may have
+   spaces). Numbers are clamped to the slider ranges; `cameraDistance` uses the camera's own limits
+   1.5 to 20, moved to `camera.h` for that. Unlike saved presets, an unknown key does not end the
+   setup: it is skipped and counted, so a file from a newer version with one more value still
+   loads. `cameraMode` must be 0 or 1; any other number is a bad line, not clamped. The file is
+   opened in binary mode (a stray Ctrl+Z byte would end a text-mode read on Windows), a byte order
+   mark at the start and a carriage return at the end of a line are dropped. Reading stops after
+   1,000 setups or at a line over 4 KB; the panel then says the file is too large, and Save setup
+   and Delete are off so the part that was read never replaces the whole file. Save setup also
+   refuses a new name once the file holds 1,000 setups, so it never makes such a file. The light yaw is
+   brought back into -180 to 180 rather than clamped (a fast drag could go past 180 before).
+3. **Keeping other setups.** Each setup read from the file keeps its lines as they were
+   (`fileText`), and `writeSetups` writes those back unchanged; only a setup saved in this run is
+   written from its values. So saving never changes another model's setups, not even lines this
+   version does not know. Blocks that can not be read (no `model` line, a bad name, an older copy
+   with the same name) and the comments at the top are not kept, so they disappear at the next
+   save; the README says so. The new file goes to `saved-setups.txt.tmp` first; then the old file
+   is renamed to `saved-setups.txt.old`, the new one takes its name, and `.old` is removed. If the
+   program stops in between, the next start reads `.old`. The saved presets use the same steps.
+4. **Which model.** A setup stores the model's name in the menu (`FlightHelmet.gltf`, `Sphere`,
+   `Sphere grid`), never a full path, so a folder name never ends up in the file. The panel lists
+   only the setups whose model name matches the shown model.
+5. **Materials.** `makeSetup` stores every material with Own blend or Own outline ticked.
+   `applySetup` first unticks both for every material of the shown model, then finds each stored
+   material: by name when exactly one material has it, else by its number when that material has
+   the same name (a material stored without a name is found by number). A material whose name has
+   a tab or a line break, or over 255 bytes, is not stored at all, because its number alone could
+   point at another material later; the panel says how many were left out. When two stored
+   materials land on the same material, the first one wins and the second counts as not found.
+   The ones not found are counted, and the panel shows "N material(s) of this setup were not found" until the next setup
+   click or model change.
+6. **Camera.** The mode and the camera numbers (yaw, pitch, distance and the target's x, y, z) are
+   copied straight into `Camera`. `setCameraMode` is not used,
+   because switching to orbit turns the camera to the center, which would move a saved fly view.
+   The fly speed is not part of a setup.
+7. **Panel.** `setupsPart` shows "Ready-made" and "Saved" buttons through `wrappingButton`, a
+   right-click `BeginPopupContextItem` with Delete on the saved ones, and an
+   `InputTextWithHint` name box with Save setup (Enter saves too). Saving and deleting write the
+   file first and change the list only when that worked. A clicked setup goes through
+   `keepEdgesApart`, so a hand-edited file can not leave the three-band edges crossed.
+
+**Ready-made setups** (all in the three-strip view; numbers in `assets/ready-made-setups.txt`):
+
+| Setup | Model | What it sets |
+|---|---|---|
+| Helmet, leather realistic | FlightHelmet | Classic toon, mix Toon light, real sky, light -30 / 15, LeatherPartsMat Own blend 0 0 0 0 0 1 (Outline 1), closer camera |
+| Helmet, Test1 | FlightHelmet | Test1 Style, Own blend on every material: hose, rubber and plastic toon-leaning (1 1 0.6 0.8 0.5 1), metal realistic (0 0 0 0 0 0.5), leather (0.3 0.2 0 0.2 0 0.5), lenses all 0 including the Outline weight (Own outline stays off), closer camera |
+| Helmet, two materials | FlightHelmet | as "leather realistic" plus RubberWoodMat Own blend 0 0 1 0 0 0 |
+| Gold sphere, toon reflections | Sphere | Gold sphere material, every blend slider 0.5, Partly cloudy, Look Plain sky, share 0.75 |
+| Grid, shadow close-up | Sphere grid | Classic toon, mix Toon light, real sky, light 70 / 35, camera close on the bottom corner from behind (yaw 150, pitch 30, distance 1.5) |
+
+The helmet ones use the closer helmet camera of the Style pictures (yaw 25, pitch 10, distance 1.6,
+looking at 0, 0.35, 0), because at the start view the helmet is small in each strip.
+
+**Choices and why** (for the slides):
+
+- **A setup per model, a Style for any model.** A Style is a look that works everywhere; a setup is
+  "this model, exactly like this", including the per-material blends a Style can not know about.
+- **Name in the menu, not the path.** The same setup works on another computer, and no private
+  folder names end up in a file.
+- **Two files.** The ready-made file is tracked and never written by the program, so the samples
+  can not be changed by accident; `saved-setups.txt` and `assets/models/*` are in `.gitignore`, so a
+  setup or model you may not share stays on your machine.
+- **Missing materials go back to model-wide.** Applying a setup gives the same picture whatever was
+  clicked before, which is what a demo step needs.
+- **Debug view and shadow map size stay out.** A setup leaves the debug view as it is (a debug
+  view such as Metallic stays on), and the map size is a speed choice for each computer.
+
+**Checks.** Save, change everything (style, light, sky, view, exposure, tone curve, normal maps,
+shadows, materials, camera in fly mode), click the setup: the same picture pixel for pixel, also
+after a restart. With no setup clicked the picture is the same as before this part. A damaged or
+hand-edited file (garbage, unknown keys, huge or missing numbers, very long lines) loads without a
+crash, with a note how many lines were skipped. An Own outline width factor of 0 comes back as 0.
+Saved presets, the Style, Toon style and Mix buttons and every reset work as before.
 
 ---
 

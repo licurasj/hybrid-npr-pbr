@@ -2,6 +2,8 @@
 
 #include <glm/glm.hpp>
 
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -154,3 +156,46 @@ bool writeSavedPresets(const std::string& path, const std::vector<SavedPreset>& 
 
 // Copy a saved preset into the settings, both rows and nothing else
 void applySavedPreset(Settings& settings, const SavedPreset& preset);
+
+
+// The field list behind the saved presets, also used by the model setups (setups.cpp)
+// One setting of a saved preset: its name in the file, where it lives, and the range a loaded
+// value is kept in.
+// Exactly one of the four pointers is set, the one that matches the kind of value. The ranges are
+// the ranges of the panel's sliders and menus in ui.cpp, so a hand-edited file can not give a value
+// the panel could not show. color is any value of three numbers (the setups also use it for the
+// camera target).
+struct PresetField {
+  const char* key;
+  float* number;
+  int* choice;
+  bool* flag;
+  glm::vec3* color;
+  float low;
+  float high;
+};
+
+// The settings a saved preset holds, each pointing into s
+std::vector<PresetField> presetFields(Settings& s);
+
+// Copy the values of one field list into another list made the same way, and nothing else
+void copyFields(const std::vector<PresetField>& to, const std::vector<PresetField>& from);
+
+// Read the value of a setting line (the rest after its name) into a field
+// Returns false when the value is not valid or anything but spaces follows it; the field then
+// keeps its old value. Numbers are kept in the field's range.
+bool readField(std::istringstream& line, const PresetField& field);
+
+// Write one setting line, "name value", in the format readField reads
+void writeField(std::ostream& file, const PresetField& field);
+
+// A number as short text that still reads back as exactly the same float
+std::string numberText(float value);
+
+// Close a finished temporary file and put it in place of the file at path, so a failed write
+// never loses the old file. Returns false, with the old file as it was, when anything went wrong.
+bool replaceWithTempFile(std::ofstream& file, const std::string& tempPath, const std::string& path);
+
+// The file to read for path: path itself, or "<path>.old" when the program stopped while
+// replacing the file and only the old copy is left
+std::string readableFile(const std::string& path);

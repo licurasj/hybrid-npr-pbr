@@ -240,7 +240,7 @@ const StylePreset STYLE_PRESETS[STYLE_PRESET_COUNT] = {
       false,                            // rim uses normal maps
     },
     TOON_REFLECTIONS_PLAIN, 0.5f, false,                  // toon reflections: menu, share, edges
-    true, glm::vec3(0.20f, 0.22f, 0.28f), 1.0f,           // outline: on, color, width
+    true, glm::vec3(0.30f, 0.20f, 0.18f), 0.6f,           // outline: on, color, width
     { 1.0f, 0.8f, 0.3f, 0.5f, 0.2f, 1.0f, 1.0f }, 0.3f,   // blend sliders, tone mapping
     { false, true, true, true, true, false, false },      // Natural blend ticks
     { 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f },  // Natural blend Softness
@@ -324,21 +324,6 @@ void applyStyle(Settings& settings, const StylePreset& style) {
 }
 
 
-// One setting of a saved preset: its name in the file, where it lives in Settings, and the range
-// a loaded value is kept in
-// Exactly one of the four pointers is set, the one that matches the kind of value. The ranges are
-// the ranges of the panel's sliders and menus in ui.cpp, so a hand-edited file can not give a value
-// the panel could not show.
-struct PresetField {
-  const char* key;
-  float* number;
-  int* choice;
-  bool* flag;
-  glm::vec3* color;
-  float low;
-  float high;
-};
-
 // Names an older version of the program wrote that it no longer reads
 // toonMetalMix was a menu for how a metal's toon reflection went with its toon shading, which the
 // Reflection share slider replaced. naturalBlend and naturalSoftness were one Natural blend tick and
@@ -365,7 +350,7 @@ static const char* NATURAL_SOFTNESS_KEYS[WEIGHT_COUNT] = {
 // values are arrays in Settings, so they get their own names here.
 // A file saved before a setting was added has no line for it, and the setting keeps its default
 // (toon reflections Off, or Highlight on, for example).
-static std::vector<PresetField> presetFields(Settings& s) {
+std::vector<PresetField> presetFields(Settings& s) {
   return {
     // NPR shading, what a toon style sets
     { "rampChoice", nullptr, &s.rampChoice, nullptr, nullptr, 0.0f, 1.0f },
@@ -438,21 +423,25 @@ static std::vector<PresetField> presetFields(Settings& s) {
 }
 
 
-// Copy every field of the list from one Settings into another, and nothing else
-static void copyPresetFields(Settings& to, Settings& from) {
-  std::vector<PresetField> toFields = presetFields(to);
-  std::vector<PresetField> fromFields = presetFields(from);
-  for (int i = 0; i < (int)toFields.size(); i++) {
-    if (toFields[i].number != nullptr) {
-      *toFields[i].number = *fromFields[i].number;
-    } else if (toFields[i].choice != nullptr) {
-      *toFields[i].choice = *fromFields[i].choice;
-    } else if (toFields[i].flag != nullptr) {
-      *toFields[i].flag = *fromFields[i].flag;
+// Copy the values of one field list into another made the same way, and nothing else
+void copyFields(const std::vector<PresetField>& to, const std::vector<PresetField>& from) {
+  for (int i = 0; i < (int)to.size(); i++) {
+    if (to[i].number != nullptr) {
+      *to[i].number = *from[i].number;
+    } else if (to[i].choice != nullptr) {
+      *to[i].choice = *from[i].choice;
+    } else if (to[i].flag != nullptr) {
+      *to[i].flag = *from[i].flag;
     } else {
-      *toFields[i].color = *fromFields[i].color;
+      *to[i].color = *from[i].color;
     }
   }
+}
+
+
+// Copy every field of the saved preset list from one Settings into another, and nothing else
+static void copyPresetFields(Settings& to, Settings& from) {
+  copyFields(presetFields(to), presetFields(from));
 }
 
 
@@ -538,7 +527,7 @@ static bool readNumber(std::istringstream& line, const PresetField& field, float
 // Read the value of one setting line into a field
 // Returns false when the value is not valid or when anything but spaces follows it, and then the
 // field keeps its old value.
-static bool readField(std::istringstream& line, const PresetField& field) {
+bool readField(std::istringstream& line, const PresetField& field) {
   if (field.number != nullptr) {
     float value = 0.0f;
     if (!readNumber(line, field, value)) {
@@ -599,7 +588,7 @@ std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& 
   std::vector<SavedPreset> presets;
   message = "";
   // Binary mode, because in text mode Windows stops reading at a Ctrl+Z byte
-  std::ifstream file(path, std::ios::binary);
+  std::ifstream file(readableFile(path), std::ios::binary);
   if (!file) {
     return presets;
   }
@@ -682,7 +671,7 @@ std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& 
 // A number as short text that still reads back as exactly the same float
 // Six digits are enough for slider values such as 0.55. Nine digits always read back exactly
 // (std::numeric_limits<float>::max_digits10), so the loop stops at nine at the latest.
-static std::string numberText(float value) {
+std::string numberText(float value) {
   std::string text;
   for (int digits = 6; digits <= 9; digits++) {
     std::ostringstream out;
@@ -698,6 +687,69 @@ static std::string numberText(float value) {
 }
 
 
+// Write one setting line: the field's name and its value, true or false for a tick box
+void writeField(std::ostream& file, const PresetField& field) {
+  file << field.key;
+  if (field.number != nullptr) {
+    file << " " << numberText(*field.number);
+  } else if (field.choice != nullptr) {
+    file << " " << *field.choice;
+  } else if (field.flag != nullptr) {
+    file << " " << (*field.flag ? "true" : "false");
+  } else {
+    file << " " << numberText(field.color->r) << " " << numberText(field.color->g) << " "
+         << numberText(field.color->b);
+  }
+  file << "\n";
+}
+
+
+// Close the finished temporary file and put it in place of the file at path
+// Returns false, and leaves the old file as it was, when anything went wrong.
+// rename does not replace an existing file on Windows, so the old file is first renamed to
+// "<path>.old" and only removed once the new one is in place. If the program stops in between,
+// one of the two is always there, and readableFile finds it at the next start.
+bool replaceWithTempFile(std::ofstream& file, const std::string& tempPath, const std::string& path) {
+  // Closing writes what is left in the buffer, so a full disk can still show up here
+  file.close();
+  if (file.fail()) {
+    std::remove(tempPath.c_str());
+    return false;
+  }
+  std::string oldPath = path + ".old";
+  bool hadFile = (bool)std::ifstream(path);
+  if (hadFile) {
+    // A .old left from an earlier stop is not needed while the file itself is there
+    std::remove(oldPath.c_str());
+    if (std::rename(path.c_str(), oldPath.c_str()) != 0) {
+      // The old file could not be moved (it is read-only, for example), so it stays as it was
+      std::remove(tempPath.c_str());
+      return false;
+    }
+  }
+  if (std::rename(tempPath.c_str(), path.c_str()) != 0) {
+    // The old file goes back; the temporary file is kept in case that did not work either
+    if (hadFile) {
+      std::rename(oldPath.c_str(), path.c_str());
+    }
+    return false;
+  }
+  // The new file has everything, so the old one (or one left from an earlier stop) can go
+  std::remove(oldPath.c_str());
+  return true;
+}
+
+
+// The file to read for path: path itself, or "<path>.old" when only that one is there because the
+// program stopped while replacing the file (see replaceWithTempFile)
+std::string readableFile(const std::string& path) {
+  if (!std::ifstream(path) && std::ifstream(path + ".old")) {
+    return path + ".old";
+  }
+  return path;
+}
+
+
 // Writes every preset in the format loadSavedPresets reads, true and false for the tick box
 // The list goes to a temporary file first, and only when that worked does it replace the old
 // file, so a failed write never loses the presets that were there.
@@ -709,42 +761,14 @@ bool writeSavedPresets(const std::string& path, const std::vector<SavedPreset>& 
   }
   file << "# Saved presets of the viewer, written by the Save current button\n";
   file << "# \"preset <name>\" starts a preset, then each line is a setting and its value\n";
-  file << std::boolalpha;
   for (const SavedPreset& preset : presets) {
     Settings values = preset.values;
     file << "\npreset " << preset.name << "\n";
     for (const PresetField& field : presetFields(values)) {
-      file << field.key;
-      if (field.number != nullptr) {
-        file << " " << numberText(*field.number);
-      } else if (field.choice != nullptr) {
-        file << " " << *field.choice;
-      } else if (field.flag != nullptr) {
-        file << " " << *field.flag;
-      } else {
-        file << " " << numberText(field.color->r) << " " << numberText(field.color->g) << " "
-             << numberText(field.color->b);
-      }
-      file << "\n";
+      writeField(file, field);
     }
   }
-  // Closing writes what is left in the buffer, so a full disk can still show up here
-  file.close();
-  if (file.fail()) {
-    std::remove(tempPath.c_str());
-    return false;
-  }
-  // rename does not replace an existing file on Windows, so the old one is removed first
-  std::remove(path.c_str());
-  if (std::rename(tempPath.c_str(), path.c_str()) != 0) {
-    // When the old file is still there (it is read-only, for example), it stays as it was and
-    // the temporary file goes. Otherwise the temporary file is kept, so nothing is lost.
-    if (std::ifstream(path)) {
-      std::remove(tempPath.c_str());
-    }
-    return false;
-  }
-  return true;
+  return replaceWithTempFile(file, tempPath, path);
 }
 
 

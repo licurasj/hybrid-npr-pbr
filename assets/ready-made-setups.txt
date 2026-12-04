@@ -1,0 +1,459 @@
+# Ready-made setups for the sample models, shown under Model > Setups
+# The viewer only reads this file. Your own setups go to saved-setups.txt (Save setup button).
+# "setup <name>" starts a setup, "model <name>" is the model it is for, then each line
+# is a value, and each material line is: number, Own blend, seven weights, Own outline,
+# outline color, width factor, name
+
+setup Helmet, leather realistic
+model FlightHelmet.gltf
+rampChoice 1
+twoBandEdge 0.55
+twoBandDark 0.3
+twoBandLit 1
+threeBandFirstEdge 0.55
+threeBandSecondEdge 0.7
+threeBandDark 0.25
+threeBandMiddle 0.6
+threeBandLit 1
+twoBandDarkColor 1 1 1
+twoBandLitColor 1 1 1
+threeBandDarkColor 1 1 1
+threeBandMiddleColor 1 1 1
+threeBandLitColor 1 1 1
+bandColorsOn true
+toonShadowOn true
+shadowThreshold 0.5
+highlightOn true
+highlightThreshold 0.5
+highlightStrength 1
+highlightFollowsRamp true
+toonAmbient 2
+ambientColor 0.2 0.2 0.2
+ambientTakesBandColors true
+rimOn false
+rimColor 1 1 1
+rimWidth 0.3
+rimStrength 1
+rimLitSideOnly true
+rimUsesNormalMaps false
+toonReflections 0
+reflectionShare 0.75
+reflectionEdges false
+outlineOn false
+outlineColor 0.08 0.06 0.06
+outlineWidth 2
+shadowWeight 1
+diffuseWeight 1
+specularWeight 1
+ambientWeight 0
+reflectionsWeight 0
+rimWeight 1
+outlineWeight 0.5
+toneMappingWeight 1
+shadowNatural false
+diffuseNatural false
+specularNatural false
+ambientNatural false
+reflectionsNatural false
+rimNatural false
+outlineNatural false
+shadowNaturalSoftness 0.25
+diffuseNaturalSoftness 0.25
+specularNaturalSoftness 0.25
+ambientNaturalSoftness 0.25
+reflectionsNaturalSoftness 0.25
+rimNaturalSoftness 0.25
+outlineNaturalSoftness 0.25
+toonNormalMaps true
+toonUsesToneMapping true
+toneCurve 0
+exposure 1
+environmentChoice 0
+backgroundChoice 0
+environmentRotation 0
+environmentIntensity 1
+environmentMethod 1
+sphereMaterialChoice 0
+baseColor 0.8 0.3 0.2
+metallic 0
+roughness 0.5
+smoothCutoutEdges true
+viewMode 0
+lightYaw -30
+lightPitch 15
+lightIntensity 3
+shadowsOn true
+shadowSoftness 1
+shadowBias 2
+realisticNormalMaps true
+normalStrength 1
+cameraMode 0
+cameraYaw 25
+cameraPitch 10
+cameraDistance 1.6
+cameraTarget 0 0.35 0
+material 4 true 0 0 0 0 0 1 1 false 0.08 0.06 0.06 1 LeatherPartsMat
+
+setup Helmet, Test1
+model FlightHelmet.gltf
+rampChoice 0
+twoBandEdge 0.5
+twoBandDark 0.3
+twoBandLit 1
+threeBandFirstEdge 0.55
+threeBandSecondEdge 0.7
+threeBandDark 0.25
+threeBandMiddle 0.6
+threeBandLit 1
+twoBandDarkColor 0.8 0.7 0.68
+twoBandLitColor 1 1 1
+threeBandDarkColor 1 1 1
+threeBandMiddleColor 1 1 1
+threeBandLitColor 1 1 1
+bandColorsOn true
+toonShadowOn true
+shadowThreshold 0.5
+highlightOn true
+highlightThreshold 0.6
+highlightStrength 0.6
+highlightFollowsRamp true
+toonAmbient 1
+ambientColor 0.2 0.2 0.2
+ambientTakesBandColors true
+rimOn true
+rimColor 0.85 0.9 1
+rimWidth 0.15
+rimStrength 0.4
+rimLitSideOnly true
+rimUsesNormalMaps false
+toonReflections 1
+reflectionShare 0.5
+reflectionEdges false
+outlineOn true
+outlineColor 0.3 0.2 0.18
+outlineWidth 0.6
+shadowWeight 1
+diffuseWeight 0.8
+specularWeight 0.3
+ambientWeight 0.5
+reflectionsWeight 0.2
+rimWeight 1
+outlineWeight 1
+toneMappingWeight 0.3
+shadowNatural false
+diffuseNatural true
+specularNatural true
+ambientNatural true
+reflectionsNatural true
+rimNatural false
+outlineNatural false
+shadowNaturalSoftness 0.25
+diffuseNaturalSoftness 0.25
+specularNaturalSoftness 0.25
+ambientNaturalSoftness 0.25
+reflectionsNaturalSoftness 0.25
+rimNaturalSoftness 0.25
+outlineNaturalSoftness 0.25
+toonNormalMaps true
+toonUsesToneMapping true
+toneCurve 0
+exposure 1
+environmentChoice 0
+backgroundChoice 0
+environmentRotation 0
+environmentIntensity 1
+environmentMethod 1
+sphereMaterialChoice 0
+baseColor 0.8 0.3 0.2
+metallic 0
+roughness 0.5
+smoothCutoutEdges true
+viewMode 0
+lightYaw 45
+lightPitch 30
+lightIntensity 3
+shadowsOn true
+shadowSoftness 1
+shadowBias 2
+realisticNormalMaps true
+normalStrength 1
+cameraMode 0
+cameraYaw 25
+cameraPitch 10
+cameraDistance 1.6
+cameraTarget 0 0.35 0
+material 0 true 1 1 0.6 0.8 0.5 1 1 false 0.08 0.06 0.06 1 HoseMat
+material 1 true 1 1 0.6 0.8 0.5 1 1 false 0.08 0.06 0.06 1 RubberWoodMat
+material 2 true 1 1 0.6 0.8 0.5 1 1 false 0.08 0.06 0.06 1 GlassPlasticMat
+material 3 true 0 0 0 0 0 0.5 1 false 0.08 0.06 0.06 1 MetalPartsMat
+material 4 true 0.3 0.2 0 0.2 0 0.5 1 false 0.08 0.06 0.06 1 LeatherPartsMat
+material 5 true 0 0 0 0 0 0 0 false 0.08 0.06 0.06 1 LensesMat
+
+setup Helmet, two materials
+model FlightHelmet.gltf
+rampChoice 1
+twoBandEdge 0.55
+twoBandDark 0.3
+twoBandLit 1
+threeBandFirstEdge 0.55
+threeBandSecondEdge 0.7
+threeBandDark 0.25
+threeBandMiddle 0.6
+threeBandLit 1
+twoBandDarkColor 1 1 1
+twoBandLitColor 1 1 1
+threeBandDarkColor 1 1 1
+threeBandMiddleColor 1 1 1
+threeBandLitColor 1 1 1
+bandColorsOn true
+toonShadowOn true
+shadowThreshold 0.5
+highlightOn true
+highlightThreshold 0.5
+highlightStrength 1
+highlightFollowsRamp true
+toonAmbient 2
+ambientColor 0.2 0.2 0.2
+ambientTakesBandColors true
+rimOn false
+rimColor 1 1 1
+rimWidth 0.3
+rimStrength 1
+rimLitSideOnly true
+rimUsesNormalMaps false
+toonReflections 0
+reflectionShare 0.75
+reflectionEdges false
+outlineOn false
+outlineColor 0.08 0.06 0.06
+outlineWidth 2
+shadowWeight 1
+diffuseWeight 1
+specularWeight 1
+ambientWeight 0
+reflectionsWeight 0
+rimWeight 1
+outlineWeight 0.5
+toneMappingWeight 1
+shadowNatural false
+diffuseNatural false
+specularNatural false
+ambientNatural false
+reflectionsNatural false
+rimNatural false
+outlineNatural false
+shadowNaturalSoftness 0.25
+diffuseNaturalSoftness 0.25
+specularNaturalSoftness 0.25
+ambientNaturalSoftness 0.25
+reflectionsNaturalSoftness 0.25
+rimNaturalSoftness 0.25
+outlineNaturalSoftness 0.25
+toonNormalMaps true
+toonUsesToneMapping true
+toneCurve 0
+exposure 1
+environmentChoice 0
+backgroundChoice 0
+environmentRotation 0
+environmentIntensity 1
+environmentMethod 1
+sphereMaterialChoice 0
+baseColor 0.8 0.3 0.2
+metallic 0
+roughness 0.5
+smoothCutoutEdges true
+viewMode 0
+lightYaw -30
+lightPitch 15
+lightIntensity 3
+shadowsOn true
+shadowSoftness 1
+shadowBias 2
+realisticNormalMaps true
+normalStrength 1
+cameraMode 0
+cameraYaw 25
+cameraPitch 10
+cameraDistance 1.6
+cameraTarget 0 0.35 0
+material 1 true 0 0 1 0 0 0 1 false 0.08 0.06 0.06 1 RubberWoodMat
+material 4 true 0 0 0 0 0 1 1 false 0.08 0.06 0.06 1 LeatherPartsMat
+
+setup Gold sphere, toon reflections
+model Sphere
+rampChoice 0
+twoBandEdge 0.55
+twoBandDark 0.3
+twoBandLit 1
+threeBandFirstEdge 0.55
+threeBandSecondEdge 0.7
+threeBandDark 0.25
+threeBandMiddle 0.6
+threeBandLit 1
+twoBandDarkColor 1 1 1
+twoBandLitColor 1 1 1
+threeBandDarkColor 1 1 1
+threeBandMiddleColor 1 1 1
+threeBandLitColor 1 1 1
+bandColorsOn true
+toonShadowOn true
+shadowThreshold 0.5
+highlightOn true
+highlightThreshold 0.5
+highlightStrength 1
+highlightFollowsRamp false
+toonAmbient 1
+ambientColor 0.2 0.2 0.2
+ambientTakesBandColors true
+rimOn false
+rimColor 1 1 1
+rimWidth 0.3
+rimStrength 1
+rimLitSideOnly true
+rimUsesNormalMaps false
+toonReflections 1
+reflectionShare 0.75
+reflectionEdges false
+outlineOn false
+outlineColor 0.08 0.06 0.06
+outlineWidth 2
+shadowWeight 0.5
+diffuseWeight 0.5
+specularWeight 0.5
+ambientWeight 0.5
+reflectionsWeight 0.5
+rimWeight 0.5
+outlineWeight 0.5
+toneMappingWeight 0.5
+shadowNatural false
+diffuseNatural false
+specularNatural false
+ambientNatural false
+reflectionsNatural false
+rimNatural false
+outlineNatural false
+shadowNaturalSoftness 0.25
+diffuseNaturalSoftness 0.25
+specularNaturalSoftness 0.25
+ambientNaturalSoftness 0.25
+reflectionsNaturalSoftness 0.25
+rimNaturalSoftness 0.25
+outlineNaturalSoftness 0.25
+toonNormalMaps true
+toonUsesToneMapping true
+toneCurve 0
+exposure 1
+environmentChoice 0
+backgroundChoice 0
+environmentRotation 0
+environmentIntensity 1
+environmentMethod 1
+sphereMaterialChoice 7
+baseColor 0.8 0.3 0.2
+metallic 0
+roughness 0.5
+smoothCutoutEdges true
+viewMode 0
+lightYaw 45
+lightPitch 30
+lightIntensity 3
+shadowsOn true
+shadowSoftness 1
+shadowBias 2
+realisticNormalMaps true
+normalStrength 1
+cameraMode 0
+cameraYaw 0
+cameraPitch 20
+cameraDistance 3.6
+cameraTarget 0 0 0
+
+setup Grid, shadow close-up
+model Sphere grid
+rampChoice 1
+twoBandEdge 0.55
+twoBandDark 0.3
+twoBandLit 1
+threeBandFirstEdge 0.55
+threeBandSecondEdge 0.7
+threeBandDark 0.25
+threeBandMiddle 0.6
+threeBandLit 1
+twoBandDarkColor 1 1 1
+twoBandLitColor 1 1 1
+threeBandDarkColor 1 1 1
+threeBandMiddleColor 1 1 1
+threeBandLitColor 1 1 1
+bandColorsOn true
+toonShadowOn true
+shadowThreshold 0.5
+highlightOn true
+highlightThreshold 0.5
+highlightStrength 1
+highlightFollowsRamp true
+toonAmbient 2
+ambientColor 0.2 0.2 0.2
+ambientTakesBandColors true
+rimOn false
+rimColor 1 1 1
+rimWidth 0.3
+rimStrength 1
+rimLitSideOnly true
+rimUsesNormalMaps false
+toonReflections 0
+reflectionShare 0.75
+reflectionEdges false
+outlineOn false
+outlineColor 0.08 0.06 0.06
+outlineWidth 2
+shadowWeight 1
+diffuseWeight 1
+specularWeight 1
+ambientWeight 0
+reflectionsWeight 0
+rimWeight 1
+outlineWeight 0.5
+toneMappingWeight 1
+shadowNatural false
+diffuseNatural false
+specularNatural false
+ambientNatural false
+reflectionsNatural false
+rimNatural false
+outlineNatural false
+shadowNaturalSoftness 0.25
+diffuseNaturalSoftness 0.25
+specularNaturalSoftness 0.25
+ambientNaturalSoftness 0.25
+reflectionsNaturalSoftness 0.25
+rimNaturalSoftness 0.25
+outlineNaturalSoftness 0.25
+toonNormalMaps true
+toonUsesToneMapping true
+toneCurve 0
+exposure 1
+environmentChoice 0
+backgroundChoice 0
+environmentRotation 0
+environmentIntensity 1
+environmentMethod 1
+sphereMaterialChoice 0
+baseColor 0.8 0.3 0.2
+metallic 0
+roughness 0.5
+smoothCutoutEdges true
+viewMode 0
+lightYaw 70
+lightPitch 35
+lightIntensity 3
+shadowsOn true
+shadowSoftness 1
+shadowBias 2
+realisticNormalMaps true
+normalStrength 1
+cameraMode 0
+cameraYaw 150
+cameraPitch 30
+cameraDistance 1.5
+cameraTarget -0.3 -0.55 -0.1

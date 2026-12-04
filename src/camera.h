@@ -20,6 +20,16 @@ struct Camera {
   float flySpeed = 2.0f;
 };
 
+// Pitch stays below straight up or down so the view never flips
+const float MAX_PITCH = 89.0f;
+
+// Closest and farthest zoom
+const float MIN_DISTANCE = 1.5f;
+const float MAX_DISTANCE = 20.0f;
+
+// Fly mode stops the camera this far from the center, well inside the far plane (100)
+const float MAX_FLY_RADIUS = 40.0f;
+
 // Range of the fly speed slider
 const float MIN_FLY_SPEED = 0.2f;
 const float MAX_FLY_SPEED = 10.0f;

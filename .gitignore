@@ -46,5 +46,15 @@ imgui.ini
 .env
 .env.*
 
-# Saved presets, written by the viewer
+# Saved presets and saved setups, written by the viewer
 /saved-presets.txt
+/saved-setups.txt
+# Left over when the viewer stops while it writes one of them
+/saved-presets.txt.tmp
+/saved-presets.txt.old
+/saved-setups.txt.tmp
+/saved-setups.txt.old
+
+# Model files put into the models folder by hand stay out of the repository
+# The sample models already in the repository stay tracked; a new public one is added with git add -f.
+/assets/models/*
