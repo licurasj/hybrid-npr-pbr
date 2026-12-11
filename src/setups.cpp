@@ -27,11 +27,8 @@ const int SETUP_LINE_MAX = 4096;
 
 
 // The values a setup holds besides the model and the materials, with their names in the file
-// It starts with the saved preset list and adds the rest. This list is the only place that names
-// them: saving, loading and applying all go through it. To store one more value in every setup,
-// add a line here (a setup saved before has no line for it, and the value keeps its default).
-// The ranges are those of the panel's sliders and menus in ui.cpp; the camera ranges are its
-// limits in camera.h.
+// Saving, loading and applying all go through this list; the saved preset list comes first
+// Ranges are the panel's, except yaw (any angle); the camera's come from the limits in camera.h
 static std::vector<PresetField> setupFields(Settings& s, Camera& c) {
   std::vector<PresetField> fields = presetFields(s);
   std::vector<PresetField> more = {
@@ -100,6 +97,7 @@ static std::string restOfLine(std::istringstream& line) {
 }
 
 
+// Whether a name can be used for a setup
 bool validSetupName(const std::string& name) {
   return validPresetName(name) && !hasControlCharacter(name);
 }
@@ -112,9 +110,7 @@ static bool writableMaterialName(const std::string& name) {
 
 
 // A setup made from the current values
-// The materials stored are those with Own blend or Own outline ticked. Values a material only
-// keeps for its next tick are not stored: after loading, the next tick starts from the model-wide
-// values again.
+// Only materials with Own blend or Own outline ticked are stored
 ModelSetup makeSetup(const std::string& name, const std::string& model, const Settings& settings,
                      const Camera& camera, const std::vector<std::string>& materialNames,
                      int& leftOut) {
@@ -127,6 +123,7 @@ ModelSetup makeSetup(const std::string& name, const std::string& model, const Se
   Camera currentCamera = camera;
   copyFields(setupFields(setup.values, setup.camera), setupFields(currentSettings, currentCamera));
 
+  // Store the materials of the shown model that have their own values
   auto found = settings.materialBlends.find(settings.shownModelFile);
   if (!settings.shownModelFile.empty() && found != settings.materialBlends.end()) {
     const std::vector<MaterialBlend>& blends = found->second;
@@ -134,10 +131,8 @@ ModelSetup makeSetup(const std::string& name, const std::string& model, const Se
       if (!blends[i].own && !blends[i].ownOutline) {
         continue;
       }
-      // A name with a line break or a tab, or a very long one, could not be written and found
-      // again, and the number alone could point at another material once the model changes, so
-      // such a material is left out and counted. A material without any name is kept: its number
-      // is all there is to find it by.
+      // A name that can not be written and found again: the material is left out and counted
+      // A material without a name is kept, it is found by its number
       if (!materialNames[i].empty() && !writableMaterialName(materialNames[i])) {
         leftOut++;
         continue;
@@ -166,9 +161,8 @@ static bool readNumberIn(std::istringstream& line, float low, float high, float&
 
 
 // Read the rest of a material line (after "material") into a material
-// The line has the number, the Own blend tick, the seven weights, the Own outline tick, the
-// outline color, the width factor, and then the name as the rest of the line (none for an
-// empty name). Returns false when anything is missing or not valid.
+// Number, Own blend, seven weights, Own outline, outline color, width factor, then the name
+// Returns false when a value is missing or cannot be read; the name may be left out
 static bool readMaterialLine(std::istringstream& line, SetupMaterial& material) {
   // A model with a million materials does not exist, so a larger number is a damaged line
   if (!(line >> material.index) || material.index < 0 || material.index > 1000000) {
@@ -245,6 +239,7 @@ static void trimEmptyLines(std::string& text) {
     // Start of the last line
     size_t start = text.rfind('\n', text.size() - 2);
     start = (start == std::string::npos) ? 0 : start + 1;
+    // The last line, without its line break
     std::string last = text.substr(start, text.size() - 1 - start);
     if (last.find_first_not_of(" \t") != std::string::npos) {
       return;
@@ -254,16 +249,10 @@ static void trimEmptyLines(std::string& text) {
 }
 
 
-// The file has a block for each setup: "setup <name>", "model <name in the model menu>", one line
-// per value with its name from setupFields, for example "lightYaw 45", and one line per material,
-// for example "material 2 true 0.5 0.5 0.5 0.5 0.5 0.5 0.5 false 0.08 0.06 0.06 1 Leather".
-// Empty lines and lines starting with # are skipped. A value that is missing keeps its default.
-// A line that can not be read is skipped and counted. Unlike the saved presets, an unknown name
-// does not end the setup, so a setup written by a newer version with one more value still loads.
-// A setup without a model line is dropped (and counted); of two setups with the same name for
-// the same model, the later one is kept.
-// Reading stops at the SETUPS_MAX + 1st setup or at a line longer than SETUP_LINE_MAX; tooLarge
-// then says so, and the setups read up to there are returned.
+// File format: a block per setup with "setup <name>", "model <name in the model menu>", one line
+// per value ("lightYaw 45") and one line per material, for example
+// "material 2 true 0.5 0.5 0.5 0.5 0.5 0.5 0.5 false 0.08 0.06 0.06 1 Leather"
+// Lines that can not be read are skipped and counted; an unknown name does not end the setup
 std::vector<ModelSetup> loadSetups(const std::string& path, std::string& message, bool& tooLarge) {
   std::vector<ModelSetup> setups;
   message = "";
@@ -293,6 +282,7 @@ std::vector<ModelSetup> loadSetups(const std::string& path, std::string& message
     std::string key;
     bool hasKey = (line >> key) && key[0] != '#';
 
+    // A new setup starts
     if (hasKey && key == "setup") {
       if (current != -1) {
         trimEmptyLines(setups[current].fileText);
@@ -324,7 +314,9 @@ std::vector<ModelSetup> loadSetups(const std::string& path, std::string& message
       continue;
     }
 
+    // A line of the current setup
     ModelSetup& setup = setups[current];
+    // Model name
     if (key == "model") {
       std::string model = restOfLine(line);
       if (model.empty() || (int)model.size() > SETUP_NAME_TEXT_MAX || hasControlCharacter(model)) {
@@ -342,6 +334,7 @@ std::vector<ModelSetup> loadSetups(const std::string& path, std::string& message
         badLines++;
       }
     } else if (key == "material") {
+      // Material line
       SetupMaterial material;
       if (readMaterialLine(line, material)) {
         setup.materials.push_back(material);
@@ -349,6 +342,7 @@ std::vector<ModelSetup> loadSetups(const std::string& path, std::string& message
         badLines++;
       }
     } else {
+      // Any other value, found in the field list by its name
       bool read = false;
       for (const PresetField& field : setupFields(setup.values, setup.camera)) {
         if (key == field.key) {
@@ -384,6 +378,7 @@ std::vector<ModelSetup> loadSetups(const std::string& path, std::string& message
     }
   }
 
+  // Tell the user about skipped lines and a file that was too large
   std::string fileName = std::filesystem::path(path).filename().string();
   if (badLines > 0) {
     message = "Skipped " + std::to_string(badLines) + " line(s) of " + fileName +
@@ -401,15 +396,15 @@ std::vector<ModelSetup> loadSetups(const std::string& path, std::string& message
 }
 
 
-// Writes every setup in the format loadSetups reads
-// A setup read from the file is written back as it was; one saved in this run is written from
-// its values. The list goes to a temporary file first, as with the saved presets.
+// Write every setup in the format loadSetups reads
+// A setup read from the file is written back as it was; a new one is written from its values
 bool writeSetups(const std::string& path, const std::vector<ModelSetup>& setups) {
   std::string tempPath = path + ".tmp";
   std::ofstream file(tempPath);
   if (!file) {
     return false;
   }
+  // Header lines
   file << "# Saved setups of the viewer, written by the Save setup button\n";
   file << "# \"setup <name>\" starts a setup, \"model <name>\" is the model it is for, then each line\n";
   file << "# is a value, and each material line is: number, Own blend, seven weights, Own outline,\n";
@@ -428,6 +423,7 @@ bool writeSetups(const std::string& path, const std::vector<ModelSetup>& setups)
     for (const PresetField& field : setupFields(values, camera)) {
       writeField(file, field);
     }
+    // One line per material
     for (const SetupMaterial& material : setup.materials) {
       const MaterialBlend& v = material.values;
       file << "material " << material.index << " " << (v.own ? "true" : "false");
@@ -448,9 +444,8 @@ bool writeSetups(const std::string& path, const std::vector<ModelSetup>& setups)
 
 
 // Which material of the shown model a material of the setup is, or -1 when there is none
-// First by name, when exactly one material of the model has it; else by number, when the
-// material with that number has the same name. A material stored without a name is found by its
-// number only.
+// First by name when exactly one material has it, else by number when that material has the
+// same name; a material stored without a name is found by its number only
 static int findMaterial(const SetupMaterial& material, const std::vector<std::string>& materialNames) {
   int count = (int)materialNames.size();
   if (material.name.empty()) {
@@ -474,21 +469,22 @@ static int findMaterial(const SetupMaterial& material, const std::vector<std::st
 }
 
 
+// Copy a setup into the settings and camera, returns how many of its materials were not found
 int applySetup(const ModelSetup& setup, Settings& settings, Camera& camera,
                const std::vector<std::string>& materialNames) {
   // The field lists need values they can point into, so the setup's values get copies
-  // The camera numbers are set as they are (not through setCameraMode, which would turn the
-  // camera toward the center), and the fly speed stays as it is.
+  // Camera numbers are set as they are, not through setCameraMode, which would turn the camera
   Settings values = setup.values;
   Camera stored = setup.camera;
   copyFields(setupFields(settings, camera), setupFields(values, stored));
 
-  // The sphere and the sphere grid have no materials, so every material line is not found
+  // The sphere and the sphere grid have no file materials, so every material line is not found
   if (settings.shownModelFile.empty()) {
     return (int)setup.materials.size();
   }
   std::vector<MaterialBlend>& blends = settings.materialBlends[settings.shownModelFile];
   blends.resize(materialNames.size());
+  // Every material goes back to the model-wide values first
   for (MaterialBlend& blend : blends) {
     blend.own = false;
     blend.kept = false;

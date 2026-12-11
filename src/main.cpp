@@ -45,7 +45,7 @@ Settings settings;
 Camera camera;
 
 // Shader folder that CMake passes in as SHADER_DIR
-// On another computer that folder does not exist, so main switches to the shaders folder next to the program.
+// On another computer that folder does not exist, so main uses the shaders folder where the program is started
 std::string shaderFolder = SHADER_DIR;
 
 // Asset folder that CMake passes in as ASSET_DIR, with the same fallback as the shaders
@@ -69,14 +69,9 @@ const char* ENVIRONMENT_FILES[ENVIRONMENT_COUNT] = {
   "belfast_sunset_puresky_2k.hdr",
 };
 
-// A texture set for the sphere: its folder in assets/materials, how many times it repeats around
-// the sphere (U) and from pole to pole (V), and its metallic value
-// U goes around a full circle and V only half of one, so U repeats twice as often as V and the
-// tiles are about square at the equator (they get narrower toward the poles). Whole numbers leave
-// no seam where the texture wraps around. The repeats are picked by eye so each texture looks
-// about the right size on the sphere.
-// The metallic value multiplies the blue channel of arm.jpg. It is 0 for the materials that are
-// not metal, because JPEG compression leaks a little of the other channels into blue there.
+// A texture set for the sphere: folder in assets/materials, repeats around (U) and pole to pole (V)
+// U repeats twice as often as V so the tiles are about square at the equator; picked by eye
+// Metallic multiplies the blue channel of arm.jpg, and is 0 for non-metals
 struct SphereMaterialSet {
   const char* folder;
   glm::vec2 repeat;
@@ -127,7 +122,9 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
 // Textures
 // Load an environment image, or a plain gray environment if the file cannot be read
 EnvironmentMap loadEnvironment(const std::string& path);
-// Load the three textures of a sphere material set, or none if one of them cannot be read
+// Load the three textures of a sphere material set
+// The base color is stored as sRGB; the normal map and arm.jpg hold data and are read as they are
+// If one image cannot be read, the others are freed again and all three ids stay 0
 SphereTextures loadSphereTextures(const std::string& folder);
 // Free the three textures of a set
 void deleteSphereTextures(SphereTextures& textures);
@@ -135,7 +132,9 @@ void deleteSphereTextures(SphereTextures& textures);
 // Models
 // The sphere as a model with one part, drawn with white textures and the panel's material
 Model createSphereModel();
-// 7 x 7 spheres with metallic growing upward and roughness growing to the right
+// 7 x 7 spheres in a flat grid in the X-Y plane
+// Metallic 0 to 1 from the bottom to the top row, roughness 0 to 1 from the left to the right column
+// Each sphere is its own part; the main loop copies the panel's base color into all of them
 Model createSphereGridModel();
 // The gray ground plane under the grid, as a model with one part
 Model createGroundModel();
@@ -178,6 +177,7 @@ void handleMouse(GLFWwindow* window) {
     zoomCamera(camera, scroll);
   }
 
+  // Left drag: orbit, or look around in fly mode
   if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
     if (camera.mode == CAMERA_FLY) {
       lookAroundCamera(camera, dx, dy);
@@ -240,14 +240,12 @@ void handleFlyKeys(GLFWwindow* window, float seconds) {
 // Shaders
 
 // Build the shaders again from the files
-// If the new version has an error, the old program stays in use.
-// The sphere shader, the sky shader, the line shader, the tone mapping shader, the shadow
-// depth shader and the outline shader are checked one by one.
-// The environment lighting maps and the lookup table are drawn by shaders too, so they are built
-// again from the new files; if one of those shaders has an error, the old maps stay.
+// Each of the six programs is checked on its own: if the new one has an error, the old one stays
+// The environment maps and the lookup table are drawn by shaders too, so they are built again
 void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLuint& toneMapProgram,
                    GLuint& depthProgram, GLuint& outlineProgram, EnvironmentMap& environment,
                    GLuint& brdfLookupTable, GLuint emptyVertexArray) {
+  // Sphere and model shader
   GLuint newProgram = loadShaderProgram(shaderFolder, "mesh.vert", fragmentFiles);
   if (newProgram == 0) {
     std::printf("Keeping the old shaders\n");
@@ -257,6 +255,7 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
     std::printf("Shaders reloaded\n");
   }
 
+  // Sky shader
   GLuint newSkyProgram = loadShaderProgram(shaderFolder, "skybox.vert", skyFragmentFiles);
   if (newSkyProgram == 0) {
     std::printf("Keeping the old sky shaders\n");
@@ -266,6 +265,7 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
     std::printf("Sky shaders reloaded\n");
   }
 
+  // Line shader
   GLuint newLineProgram = loadShaderPair(shaderFolder, "line.vert", "line.frag");
   if (newLineProgram == 0) {
     std::printf("Keeping the old line shaders\n");
@@ -275,6 +275,7 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
     std::printf("Line shaders reloaded\n");
   }
 
+  // Tone mapping shader
   GLuint newToneMapProgram = loadShaderPair(shaderFolder, "fullscreen.vert", "tonemap.frag");
   if (newToneMapProgram == 0) {
     std::printf("Keeping the old tone mapping shaders\n");
@@ -284,6 +285,7 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
     std::printf("Tone mapping shaders reloaded\n");
   }
 
+  // Shadow depth shader
   GLuint newDepthProgram = loadShaderPair(shaderFolder, "shadow_depth.vert", "shadow_depth.frag");
   if (newDepthProgram == 0) {
     std::printf("Keeping the old shadow depth shaders\n");
@@ -293,6 +295,7 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
     std::printf("Shadow depth shaders reloaded\n");
   }
 
+  // Outline shader
   GLuint newOutlineProgram = loadShaderPair(shaderFolder, "outline.vert", "outline.frag");
   if (newOutlineProgram == 0) {
     std::printf("Keeping the old outline shaders\n");
@@ -307,6 +310,7 @@ void reloadShaders(GLuint& program, GLuint& skyProgram, GLuint& lineProgram, GLu
     buildEnvironmentLighting(environment, shaderFolder, emptyVertexArray);
   }
 
+  // The BRDF lookup table
   GLuint newLookupTable = createBrdfLookupTable(shaderFolder, emptyVertexArray);
   if (newLookupTable == 0) {
     std::printf("Keeping the old BRDF lookup table\n");
@@ -331,9 +335,8 @@ EnvironmentMap loadEnvironment(const std::string& path) {
 }
 
 // Load the three textures of a sphere material set
-// The base color holds colors, so it is stored as sRGB. The normal map and arm.jpg hold data and
-// are read as they are, like the textures of a model file.
-// If one image cannot be read, the others are freed again and all three ids stay 0.
+// The base color is stored as sRGB; the normal map and arm.jpg hold data and are read as they are
+// If one image cannot be read, the others are freed again and all three ids stay 0
 SphereTextures loadSphereTextures(const std::string& folder) {
   TextureSettings colorSettings;
   colorSettings.srgb = true;
@@ -390,10 +393,9 @@ const int GRID_COUNT = 7;
 // Distance between the centers of two neighbouring spheres in the grid, for spheres of radius 1
 const float GRID_SPACING = 2.5f;
 
-// 7 x 7 spheres in a wall facing the camera, like the sphere grid on the LearnOpenGL PBR pages
-// Metallic goes from 0 in the bottom row to 1 in the top row and roughness from 0 in the left
-// column to 1 in the right column. Every sphere is its own part with its own material,
-// and the main loop copies the panel's base color into all of them.
+// 7 x 7 spheres in a flat grid in the X-Y plane
+// Metallic 0 to 1 from the bottom to the top row, roughness 0 to 1 from the left to the right column
+// Each sphere is its own part; the main loop copies the panel's base color into all of them
 Model createSphereGridModel() {
   Model grid;
   GLuint white = createWhiteTexture();
@@ -405,6 +407,7 @@ Model createSphereGridModel() {
     for (int column = 0; column < GRID_COUNT; column++) {
       glm::vec3 center((column - half) * GRID_SPACING, (row - half) * GRID_SPACING, 0.0f);
 
+      // One sphere with its own metallic and roughness
       ModelPart part;
       part.mesh = createSphere(32, 64, center, 1.0f);
       part.material.baseColorTexture.id = white;
@@ -426,9 +429,8 @@ Model createSphereGridModel() {
 
 
 // The ground plane, as big as the floor grid and just under it
-// It is a model with one part so it is drawn and lit like any other, with white textures and
-// a mid gray, fully rough, non-metal material (our own pick, so the shadow reads clearly).
-// It is single-sided, so from below the ground is not drawn and the model can be seen.
+// A one-part model with white textures and a mid gray, fully rough, non-metal material (our own pick)
+// It is single-sided, so from below it is not drawn and the model can be seen
 Model createGroundModel() {
   Model ground;
   GLuint white = createWhiteTexture();
@@ -447,6 +449,7 @@ Model createGroundModel() {
   part.material.doubleSided = false;
   ground.parts.push_back(part);
 
+  // The box of the flat plane
   ground.boundsMin = glm::vec3(-GROUND_HALF_SIZE, FLOOR_HEIGHT - GROUND_GAP, -GROUND_HALF_SIZE);
   ground.boundsMax = glm::vec3(GROUND_HALF_SIZE, FLOOR_HEIGHT - GROUND_GAP, GROUND_HALF_SIZE);
   return ground;
@@ -554,6 +557,7 @@ int main(int argc, char** argv) {
   GLuint skyProgram = loadShaderProgram(shaderFolder, "skybox.vert", skyFragmentFiles);
   GLuint depthProgram = loadShaderPair(shaderFolder, "shadow_depth.vert", "shadow_depth.frag");
   GLuint outlineProgram = loadShaderPair(shaderFolder, "outline.vert", "outline.frag");
+  // Without all six programs there is nothing to draw
   if (program == 0 || lineProgram == 0 || toneMapProgram == 0 || skyProgram == 0 || depthProgram == 0 ||
       outlineProgram == 0) {
     std::printf("Could not load the shaders, stopping\n");
@@ -561,6 +565,7 @@ int main(int argc, char** argv) {
     glfwTerminate();
     return 1;
   }
+  // Key states, so each press counts once
   bool reloadKeyWasDown = false;
   bool flyKeyWasDown = false;
 
@@ -573,9 +578,8 @@ int main(int argc, char** argv) {
   loadSetupLists(assetFolder + "ready-made-setups.txt", shaderFolder + "../saved-setups.txt");
 
   // The model menu: the sphere and the sphere grid first, then the files in assets/models
-  // modelPaths has the file of each menu entry, and an empty path for the two built in ones.
-  // A file entry with an empty path (an empty command line argument) fails to load like any
-  // other missing file.
+  // modelPaths has the file of each entry, and an empty path for the two built in ones
+  // A file entry with an empty path (an empty command line argument) fails to load like a missing file
   std::vector<std::string> modelNames = { "Sphere", "Sphere grid" };
   std::vector<std::string> modelPaths = { "", "" };
   for (const std::string& path : findModelFiles(assetFolder + "models")) {
@@ -662,6 +666,7 @@ int main(int argc, char** argv) {
   // It is taken here, after everything has loaded, so the loading time does not count.
   double lastFrameTime = glfwGetTime();
 
+  // Main loop: one frame per round
   while (!glfwWindowShouldClose(window)) {
     glfwPollEvents();
 
@@ -681,9 +686,8 @@ int main(int argc, char** argv) {
     }
 
     // Load the model picked in the menu
-    // If it does not load, the model that was shown stays and the menu goes back to it.
-    // This comes before the panel is built, so the panel never shows the Materials list of the
-    // old model over the new one.
+    // If it does not load, the model that was shown stays and the menu goes back to it
+    // This comes before the panel is built, so the Materials list never shows the old model's
     if (settings.modelChoice != shownChoice) {
       if (settings.modelChoice == MODEL_SPHERE || settings.modelChoice == MODEL_SPHERE_GRID) {
         // The sphere or the sphere grid, which are already loaded
@@ -704,9 +708,8 @@ int main(int argc, char** argv) {
           fileModel = newModel;
           shownChoice = settings.modelChoice;
           modelMessage = "";
-          // The per-material blend values of this file stay in settings.materialBlends under its
-          // path, so a model shown before gets its own values back. The full path is used, so
-          // the same file gets the same values however its path was typed.
+          // The per-material blend values stay in settings.materialBlends under the file's full
+          // path, so a model shown before gets its values back
           std::error_code error;
           std::filesystem::path fullPath = std::filesystem::weakly_canonical(path, error);
           settings.shownModelFile = error ? path : fullPath.string();
@@ -857,6 +860,7 @@ int main(int argc, char** argv) {
       }
     }
 
+    // The model that is shown this frame
     const Model* shownModel = &fileModel;
     if (shownChoice == MODEL_SPHERE) {
       shownModel = &sphere;
@@ -883,8 +887,8 @@ int main(int argc, char** argv) {
               settings, sceneWidth, height, hdrTarget.samples);
 
     // Draw the HDR picture onto the window with the tone mapping pass
-    // It treats each sample on its own and averages them there.
-    // The HDR texture cannot be read while it is being drawn into, so the window is bound first.
+    // It treats each sample on its own and averages them there
+    // The window is bound first, because the HDR texture cannot be read while drawn into
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     drawToneMap(toneMapProgram, hdrTarget.colorTexture, hdrTarget.samples, emptyVertexArray, settings,
                 sceneWidth, width, height);

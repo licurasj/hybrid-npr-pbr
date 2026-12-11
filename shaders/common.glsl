@@ -99,12 +99,7 @@ uniform float uFlash;
 
 
 // Half vector, the direction halfway between the light and the camera
-// Both sides use it for their highlight.
-// When the two point almost exactly opposite ways their sum has almost no length, there is no
-// clear halfway direction and normalize would divide by zero or by rounding noise. Then a zero
-// vector is returned, so V.H is 0, which is what V.H tends to as the two turn opposite. This only
-// happens when the light or the camera is behind the surface or right at its edge, where the
-// specular is zero or tiny.
+// Zero vector when the two point opposite ways, so normalize does not divide by zero
 vec3 halfVector(Surface s, Light l) {
   vec3 sum = l.L + s.V;
   if (dot(sum, sum) < 1e-12) {
@@ -115,25 +110,18 @@ vec3 halfVector(Surface s, Light l) {
 
 
 // Small extra depth the looked up point is moved toward the light, in shadow map depth (0 to 1)
-// The normal offset does most of the work. This extra is 0.0005 of the box depth, about the size
-// of one shadow map texel at 2048 (two at 4096). Smaller values brought back acne rings with a
-// wide soft edge and did not tighten the contact shadows visibly.
+// About one shadow map texel at 2048; smaller values brought back acne rings
 const float SHADOW_DEPTH_BIAS = 0.0005;
 
 // How much of the direct light reaches this point, 0 in shadow and 1 lit
-// The point is first moved a little out along its normal, so a surface facing the light does not
-// find its own depth in the map and shadow itself in small spots ("shadow acne").
-// The light matrix gives a position from -1 to 1 inside the light's box, moved here to 0 to 1 like
-// the shadow map. Each read compares the depth with the map and gives 0 or 1, mixed over nearby
-// texels by the linear filter (how is up to the driver, in practice the four nearest ones), and
-// the 3 x 3 reads around the point are averaged for a soft edge.
-// The reads are offset with computed coordinates: textureOffset would need offsets fixed when the
-// shader is compiled.
+// The point is moved out along its normal first, so a surface facing the light
+// does not shadow itself in small spots ("shadow acne")
 float shadowVisibility(vec3 position, vec3 N) {
   if (uShadowsOn == 0) {
     return 1.0;
   }
   vec4 lightSpace = uLightMatrix * vec4(position + N * uShadowNormalOffset, 1.0);
+  // From -1 to 1 inside the light's box to 0 to 1 like the shadow map
   vec3 p = lightSpace.xyz / lightSpace.w * 0.5 + 0.5;
 
   // A point farther from the light than the far side of the box (the ground under a low light)
@@ -142,6 +130,7 @@ float shadowVisibility(vec3 position, vec3 N) {
 
   vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
   float sum = 0.0;
+  // Percentage-closer filtering: 3 x 3 filtered depth compares, averaged for a soft edge
   for (int x = -1; x <= 1; x++) {
     for (int y = -1; y <= 1; y++) {
       vec2 offset = vec2(x, y) * texel * uShadowSoftness;

@@ -9,7 +9,7 @@
 
 
 // Read a whole text file into a string
-// Returns false if the file cannot be opened.
+// Returns false if the file cannot be opened
 static bool readFile(const std::string& path, std::string& text) {
   std::ifstream file(path);
   if (!file) {
@@ -24,9 +24,9 @@ static bool readFile(const std::string& path, std::string& text) {
 
 
 // Print a compile log with file names instead of string numbers
-// The driver numbers the source strings from 0 and starts each error line with the number
-// of the string it is in, so that number is replaced by the name of the string.
+// The driver starts each error line with the number of the source string, replaced here by its name
 static void printLog(const std::string& log, const std::vector<std::string>& names) {
+  // Go through the log line by line
   std::istringstream lines(log);
   std::string line;
   while (std::getline(lines, line)) {
@@ -57,7 +57,7 @@ static void printLog(const std::string& log, const std::vector<std::string>& nam
 
 
 // Compile one shader stage from several source strings
-// names holds a name for each string, used in the error log. Returns 0 on failure.
+// names holds a name for each string, used in the error log. Returns 0 on failure
 static GLuint compileShader(GLenum type, const std::vector<std::string>& sources,
                             const std::vector<std::string>& names) {
   // glShaderSource takes the strings as a list of pointers
@@ -66,6 +66,7 @@ static GLuint compileShader(GLenum type, const std::vector<std::string>& sources
     texts.push_back(source.c_str());
   }
 
+  // Compile and print the log if it fails
   GLuint shader = glCreateShader(type);
   glShaderSource(shader, (GLsizei)texts.size(), texts.data(), nullptr);
   glCompileShader(shader);
@@ -85,7 +86,7 @@ static GLuint compileShader(GLenum type, const std::vector<std::string>& sources
 
 
 // Link a vertex and a fragment shader into a program
-// Returns 0 if either shader failed to compile or the link fails.
+// Returns 0 if either shader failed to compile or the link fails
 static GLuint linkProgram(GLuint vertexShader, GLuint fragmentShader, const std::string& folder) {
   if (vertexShader == 0 || fragmentShader == 0) {
     glDeleteShader(vertexShader);
@@ -93,6 +94,7 @@ static GLuint linkProgram(GLuint vertexShader, GLuint fragmentShader, const std:
     return 0;
   }
 
+  // Link
   GLuint program = glCreateProgram();
   glAttachShader(program, vertexShader);
   glAttachShader(program, fragmentShader);
@@ -102,6 +104,7 @@ static GLuint linkProgram(GLuint vertexShader, GLuint fragmentShader, const std:
   glDeleteShader(vertexShader);
   glDeleteShader(fragmentShader);
 
+  // Print the log if it fails
   GLint ok = 0;
   glGetProgramiv(program, GL_LINK_STATUS, &ok);
   if (!ok) {
@@ -138,15 +141,15 @@ GLuint loadShaderProgram(const std::string& folder, const std::string& vertexFil
       text = text.substr(3);
     }
 
-    // Some drivers count lines across all the strings as if they were one,
-    // so a line directive restarts the count at 1 and sets the string number for each file.
-    // The newline at the end keeps the next file's line directive on its own line
-    // when a file was saved without a final newline.
+    // Some drivers count lines across all the strings as one, so a line directive restarts
+    // the count at 1 and sets the string number for each file
+    // The newline at the end keeps the next directive on its own line
     std::string number = std::to_string(fragmentSources.size());
     fragmentSources.push_back("#line 1 " + number + "\n" + text + "\n");
     fragmentNames.push_back(file);
   }
 
+  // Compile both and link
   GLuint vertexShader = compileShader(GL_VERTEX_SHADER, { vertexSource }, { vertexFile });
   GLuint fragmentShader = compileShader(GL_FRAGMENT_SHADER, fragmentSources, fragmentNames);
   return linkProgram(vertexShader, fragmentShader, folder);
@@ -154,15 +157,17 @@ GLuint loadShaderProgram(const std::string& folder, const std::string& vertexFil
 
 
 // Build a shader program from one vertex file and one fragment file
-// Both files have their own version line, so nothing is added in front.
+// Both files have their own version line, so nothing is added in front
 GLuint loadShaderPair(const std::string& folder, const std::string& vertexFile,
                       const std::string& fragmentFile) {
+  // Read both files
   std::string vertexSource;
   std::string fragmentSource;
   if (!readFile(folder + vertexFile, vertexSource) || !readFile(folder + fragmentFile, fragmentSource)) {
     return 0;
   }
 
+  // Compile both and link
   GLuint vertexShader = compileShader(GL_VERTEX_SHADER, { vertexSource }, { vertexFile });
   GLuint fragmentShader = compileShader(GL_FRAGMENT_SHADER, { fragmentSource }, { fragmentFile });
   return linkProgram(vertexShader, fragmentShader, folder);

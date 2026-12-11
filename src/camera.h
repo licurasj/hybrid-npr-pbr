@@ -3,13 +3,12 @@
 #include <glm/glm.hpp>
 
 // The two ways to move the camera
-// Orbit circles around the target, fly moves freely with the keys.
+// Orbit circles around the target, fly moves freely with the keys
 const int CAMERA_ORBIT = 0;
 const int CAMERA_FLY = 1;
 
 // Camera that looks at a target point from some distance away
-// Angles are in degrees. In both modes the view is built only from yaw, pitch, distance and
-// target, so these numbers (and the mode) are all it takes to get the same view back.
+// Angles are in degrees. The view is built only from yaw, pitch, distance and target
 struct Camera {
   int mode = CAMERA_ORBIT;
   float yaw = 0.0f;
@@ -35,7 +34,7 @@ const float MIN_FLY_SPEED = 0.2f;
 const float MAX_FLY_SPEED = 10.0f;
 
 // Field of view of the camera from top to bottom, in degrees
-// A strip narrower than it is high gets a taller one, see cameraProjection.
+// A strip narrower than it is high gets a taller one, see cameraProjection
 const float CAMERA_FOV = 45.0f;
 
 // Unit direction for a yaw and pitch, used for the camera and the light

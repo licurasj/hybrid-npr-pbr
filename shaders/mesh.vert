@@ -1,9 +1,11 @@
 #version 410 core
 
+// Model vertices for the hybrid shader
+// Position, normal and tangent go on in world space, where the lighting is done
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec2 uv;
-layout(location = 3) in vec4 tangent;  // xyz the way U grows, w is 1 or -1 (see src/mesh.h)
+layout(location = 3) in vec4 tangent;  // xyz the way U grows, w is 1 or -1, or 0 without tangents
 layout(location = 4) in vec2 uv1;
 layout(location = 5) in vec4 color;
 
@@ -23,10 +25,10 @@ void main() {
   vec4 world = uModel * vec4(position, 1.0);
   worldPos = world.xyz;
 
-  // The normal matrix keeps normals correct when the model is scaled unevenly
+  // Normal matrix, transpose(inverse(model)): keeps normals correct under uneven scale
   worldNormal = mat3(transpose(inverse(uModel))) * normal;
   // The tangent lies along the surface, so it turns with the model matrix itself.
-  // Its fourth number is only a sign and stays as it is.
+  // Its fourth number is a sign, or 0 for no tangents, and stays as it is.
   worldTangent = vec4(mat3(uModel) * tangent.xyz, tangent.w);
   // The texture coordinates are scaled here, so every texture of the material repeats the same way
   texCoord = uv * uUvScale;

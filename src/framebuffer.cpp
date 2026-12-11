@@ -11,6 +11,7 @@ static bool checkFramebuffer(const char* name) {
   if (status == GL_FRAMEBUFFER_COMPLETE) {
     return true;
   }
+  // Plain words for the common reasons
   const char* reason = "unknown reason";
   if (status == GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT) {
     reason = "an attachment cannot be drawn into";
@@ -38,19 +39,20 @@ bool createHdrTarget(HdrTarget& target, int width, int height) {
 
   // Color: a multisample texture, so the tone mapping pass can read each sample
   // GL_TRUE keeps the sample positions the same in every pixel, which OpenGL needs
-  // when a texture and a renderbuffer are attached together.
+  // when a texture and a renderbuffer are attached together
   glGenTextures(1, &target.colorTexture);
   glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, target.colorTexture);
   glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, askedSamples, GL_RGBA16F, width, height, GL_TRUE);
   glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
 
   // Depth: only used while drawing, so a renderbuffer is enough
-  // It needs the same number of samples as the color.
+  // It needs the same number of samples as the color
   glGenRenderbuffers(1, &target.depthBuffer);
   glBindRenderbuffer(GL_RENDERBUFFER, target.depthBuffer);
   glRenderbufferStorageMultisample(GL_RENDERBUFFER, askedSamples, GL_DEPTH_COMPONENT24, width, height);
   glBindRenderbuffer(GL_RENDERBUFFER, 0);
 
+  // Attach both to a framebuffer and check it
   glGenFramebuffers(1, &target.framebuffer);
   glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE,
@@ -59,7 +61,7 @@ bool createHdrTarget(HdrTarget& target, int width, int height) {
   bool ok = checkFramebuffer("HDR");
 
   // The driver may give more samples than asked for, so ask how many the color really has
-  // The tone mapping pass reads that many.
+  // The tone mapping pass reads that many
   GLint colorSamples = 0;
   glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, target.colorTexture);
   glGetTexLevelParameteriv(GL_TEXTURE_2D_MULTISAMPLE, 0, GL_TEXTURE_SAMPLES, &colorSamples);
@@ -126,8 +128,7 @@ bool createShadowMap(ShadowMap& shadowMap, int size) {
   }
 
   // Linear filtering with the depth compare on: the card compares nearby texels and mixes the
-  // results (how is up to the driver, in practice the four nearest ones), so a read near a shadow
-  // edge gives a value between 0 and 1 instead of a hard step.
+  // results, so a read near a shadow edge gives a value between 0 and 1
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
@@ -147,9 +148,8 @@ bool createShadowMap(ShadowMap& shadowMap, int size) {
   glGenFramebuffers(1, &shadowMap.framebuffer);
   glBindFramebuffer(GL_FRAMEBUFFER, shadowMap.framebuffer);
 
-  // If the framebuffer could not be made, the window's own framebuffer (number 0)
-  // would still be bound here, and the calls below would change the window's settings instead.
-  // So check that our framebuffer is really the bound one before going on.
+  // If our framebuffer could not be made, the window's own (number 0) would still be bound
+  // and the calls below would change its settings, so check first
   GLint bound = 0;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
   if (shadowMap.framebuffer == 0 || bound != (GLint)shadowMap.framebuffer) {
@@ -173,12 +173,12 @@ bool createShadowMap(ShadowMap& shadowMap, int size) {
 
 
 // Make the shadow map again when the map size in the panel changed
-// The new map is made first and the old one is freed only once the new one works, so a size the
-// graphics card cannot give leaves the old map in use.
+// The new map is made first, so a size the graphics card cannot give leaves the old map in use
 bool resizeShadowMap(ShadowMap& shadowMap, int size) {
   if (size == shadowMap.size) {
     return true;
   }
+  // Make the new one, then swap
   ShadowMap newMap;
   if (!createShadowMap(newMap, size)) {
     deleteShadowMap(newMap);

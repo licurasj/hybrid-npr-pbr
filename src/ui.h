@@ -29,18 +29,16 @@ void loadSavedPresetList(const std::string& path);
 // Save setup button also writes
 void loadSetupLists(const std::string& readyMadePath, const std::string& savedPath);
 
-// Build the control panel for this frame
-// The camera is passed in for the reset button.
-// The model menu shows the model names, and the message under it says why a model did not load.
-// fileModel is the shown model file, whose materials the Materials list shows, or nullptr for the
-// sphere and the sphere grid.
+// Build the control panel for this frame, with the camera for its Camera section, resets and setups
+// The model menu shows the model names, with a message under it saying why a model did not load
+// fileModel is the shown model file, whose materials the list shows, or nullptr for sphere and grid
 void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>& modelNames,
              const std::string& modelMessage, const Model* fileModel);
 
 // Draw the control panel on top of the scene
 void drawUi();
 
-// Tell the camera code whether the mouse is over the panel
+// Tell the camera code whether the panel is using the mouse (over it, or dragging in it)
 bool uiWantsMouse();
 
 // Tell the key handling whether a text field in the panel is being typed into

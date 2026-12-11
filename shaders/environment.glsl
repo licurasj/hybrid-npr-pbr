@@ -16,11 +16,9 @@ uniform float uEnvironmentRotation;
 // Brightness factor for the whole environment: sky, fill light and reflections
 uniform float uEnvironmentIntensity;
 
-// Largest value the HDR picture can hold
-// It stores 16-bit floats, which stop at 65504. The sun in the environment is already lowered to
-// that when the image is loaded, but the Intensity slider can push it past again. Some graphics
-// cards store such a value as infinity, and the tone curve then turns it into NaN (a black dot),
-// so the model and the sky lower their color to this value before writing it.
+// Largest value the HDR picture can hold (16-bit floats stop at 65504)
+// Past it some graphics cards store infinity, which the tone curve can turn into NaN,
+// so the model and the sky lower their color to this value before writing it
 const float HDR_MAX = 65504.0;
 
 
@@ -30,6 +28,7 @@ const float HDR_MAX = 65504.0;
 vec3 environmentDirection(vec3 d) {
   float c = cos(uEnvironmentRotation);
   float s = sin(uEnvironmentRotation);
+  // Turn around the Y axis: x' = c x - s z, z' = s x + c z
   return vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
 }
 

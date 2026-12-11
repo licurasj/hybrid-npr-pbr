@@ -4,7 +4,7 @@
 
 
 // sRGB to linear for one channel, the formula of the sRGB standard
-// Dark values use a straight line, the rest a power curve.
+// Dark values use a straight line, the rest a power curve: ((c + 0.055) / 1.055)^2.4
 float srgbToLinear(float c) {
   if (c <= 0.04045f) {
     return c / 12.92f;

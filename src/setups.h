@@ -7,13 +7,9 @@
 #include "settings.h"
 
 // Model setups: everything needed to show one model file in a prepared way, in one click
-// A setup belongs to one model, found by its name in the model menu (the file name with its
-// extension, or "Sphere" and "Sphere grid"), never by a full path. It holds every value a saved
-// preset holds, the tone curve, exposure, the sky, the sphere material, Smooth cut-out edges, the
-// view mode, the light, the shadows, Realistic normal maps, Normal strength, the camera and the
-// values of each material that has its own blend or its own outline.
-// Not part of a setup: the debug view, the shadow map size, grid, ground and axes, the fly speed
-// and which material is picked in the Materials list.
+// A setup belongs to one model, found by its name in the model menu, never by a full path
+// It holds every value a saved preset holds, plus the sky, light, shadows, view, camera and the
+// own values of each material; not the debug view, shadow map size, grid, ground, axes or fly speed
 
 // One material of a setup: its number in the model file, its name, and its own values
 // The name is empty only when the material has no name; such a material is found by its number.
@@ -45,20 +41,16 @@ const int SETUPS_MAX = 1000;
 // "##"), and no line breaks or other control characters
 bool validSetupName(const std::string& name);
 
-// A setup with this name for this model, made from the current settings, camera and the
-// materials of the shown model file (materialNames is empty for the sphere and the sphere grid)
-// A material whose name has a line break, a tab or more than 255 bytes is left out, and leftOut
-// says how many were.
+// A setup with this name for this model, made from the current settings, camera and materials
+// A material whose name can not be written is left out, and leftOut says how many were
 ModelSetup makeSetup(const std::string& name, const std::string& model, const Settings& settings,
                      const Camera& camera, const std::vector<std::string>& materialNames,
                      int& leftOut);
 
 // Read the setups from a file
-// A missing file gives an empty list (or the "<path>.old" copy, see readableFile in presets.h).
-// Lines that can not be read are skipped, and message then says how many; otherwise message is
-// left empty. Numbers are kept in the panel's slider ranges and a value that is missing keeps its
-// default. A file with more than 1000 setups or a line over 4096 bytes is read only up to there;
-// tooLarge is then true and message says so, and such a file must not be written back.
+// A missing file gives an empty list; lines that can not be read are skipped and counted in message
+// A file with more than SETUPS_MAX setups or a line over 4096 bytes is read only up to there;
+// tooLarge is then true, and such a file must not be written back
 std::vector<ModelSetup> loadSetups(const std::string& path, std::string& message, bool& tooLarge);
 
 // Write the whole list to the file, returns false when the file can not be written
@@ -66,8 +58,7 @@ std::vector<ModelSetup> loadSetups(const std::string& path, std::string& message
 bool writeSetups(const std::string& path, const std::vector<ModelSetup>& setups);
 
 // Copy a setup into the settings and the camera; the shown model stays as it is
-// The materials of the shown model file that the setup names get its values, every other one
-// goes back to the model-wide sliders and the common outline. Returns how many materials of the
-// setup were not found in the shown model.
+// Materials the setup names get its values, every other one goes back to the model-wide values
+// Returns how many materials of the setup were not found in the shown model
 int applySetup(const ModelSetup& setup, Settings& settings, Camera& camera,
                const std::vector<std::string>& materialNames);

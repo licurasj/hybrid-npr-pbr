@@ -39,10 +39,9 @@ struct Model {
   std::string error;
 };
 
-// Read a model file (glTF, GLB, OBJ or FBX)
-// It prints what it found: the materials, the textures and the number of meshes.
+// Read a model file (glTF, GLB, OBJ or FBX), printing the materials, textures and number of meshes
 // If the file is missing or broken, a message is printed, the model has no parts
-// and its error says what went wrong.
+// and its error says what went wrong
 Model loadModel(const std::string& path);
 
 // Free the buffers and textures of a model

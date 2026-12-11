@@ -10,15 +10,9 @@
 const int FLOATS_PER_VERTEX = 18;
 
 // One drawable mesh on the GPU
-// Each vertex has a position, a normal, a texture coordinate, a tangent, a second texture
-// coordinate and a color. glTF lets each texture pick one of two sets of texture coordinates. A mesh with
-// only one set gets a copy of it as the second set, so the shader can always read both.
-// The tangent points along the texture's U direction. Its fourth number is 1 or -1 and says
-// which way the bitangent points, the same way glTF stores tangents: the bitangent is
-// cross(normal, tangent) times that number and points up the image (the way V shrinks). A model
-// file without tangents gets all zeros, and the shader then works the tangent out per pixel.
-// The color is the glTF vertex color (red, green, blue, alpha, linear), which multiplies the base
-// color and its alpha. Meshes without one get white, which changes nothing.
+// Vertex layout: position, normal, texture coordinate, tangent (xyz and the bitangent side 1 or -1),
+// second texture coordinate (a copy of the first if missing), color (glTF vertex color, white if none)
+// A file without tangents gets zeros there and the shader works the tangent out per pixel
 struct Mesh {
   GLuint vao = 0;
   GLuint vbo = 0;
@@ -30,7 +24,7 @@ struct Mesh {
 Mesh createMesh(const std::vector<float>& vertices, const std::vector<unsigned int>& indices);
 
 // Make a sphere with the given number of rows and columns
-// Without a center and radius it is the unit sphere around the origin.
+// Without a center and radius it is the unit sphere around the origin
 Mesh createSphere(int stacks, int slices, glm::vec3 center = glm::vec3(0.0f), float radius = 1.0f);
 
 // Make a flat square facing up, from minus half to plus half the size in X and Z at this height

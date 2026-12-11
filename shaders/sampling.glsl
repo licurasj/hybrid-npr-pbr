@@ -1,7 +1,6 @@
-// Shared part of the startup passes that build the environment lighting maps
-// The program puts the version line in front and one of irradiance.frag, prefilter.frag or
-// brdf_lut.frag after this file. Each pass draws one full-screen triangle into one face of a
-// cubemap (or into the lookup table) and works out every pixel by averaging many samples.
+// Shared part of the passes that build the environment lighting maps
+// The program puts the version line in front and irradiance.frag, prefilter.frag or brdf_lut.frag after
+// Each pass draws one cube face (or the lookup table) and averages many samples per pixel
 
 
 const float PI = 3.14159265;
@@ -14,8 +13,7 @@ uniform float uFaceSize;
 
 // Direction through the middle of the pixel being drawn on the current cube face
 // The same face table as the program uses when it builds the cubemap from the panorama
-// (OpenGL 4.1 specification, section 3.8.10). gl_FragCoord is the pixel center, row 0 at the
-// bottom of the drawing, which is also the first row of the face.
+// gl_FragCoord is the pixel center, row 0 at the bottom, which is also the first row of the face
 vec3 cubeFaceDirection() {
   float a = 2.0 * gl_FragCoord.x / uFaceSize - 1.0;
   float b = 2.0 * gl_FragCoord.y / uFaceSize - 1.0;
@@ -37,11 +35,10 @@ vec3 cubeFaceDirection() {
 }
 
 // Sample point i of n, spread evenly over the unit square (the Hammersley set)
-// The first number steps evenly from 0 to 1. The second mirrors the bits of i around the binary
-// point (the van der Corput sequence), so the points fill the square without clumping, which
-// gives a smoother average than random numbers for the same count.
+// (i / n, bits of i in reverse order / 2^32): the points fill the square without clumping
 vec2 hammersley(int i, int n) {
   uint bits = bitfieldReverse(uint(i));
+  // 2.3283064365386963e-10 is 1 / 2^32
   return vec2(float(i) / float(n), float(bits) * 2.3283064365386963e-10);
 }
 
@@ -71,13 +68,10 @@ float distributionGGX(float NdotH, float a) {
   return a2 / (PI * d * d);
 }
 
-// Mip level of the source cubemap to read for one sample, the formula of the Khronos glTF Sample
-// Renderer (its version of Colbert and Krivanek, GPU Gems 3, chapter 20)
-// A sample that is picked rarely (small pdf) stands for a large patch of directions, so it reads
-// a blurrier level whose pixels cover about that patch. This keeps a small bright spot such as
-// the sun from turning into speckles. The patch is 1 / (sampleCount pdf) and one source pixel
-// covers about 4 pi / (6 w^2). Khronos leaves the 4 pi out, lod = 0.5 log2(6 w^2 / (sampleCount pdf)),
-// which reads about 1.8 levels blurrier than the plain ratio (GPU Gems adds 1 level for the same reason).
+// Mip level of the source cubemap to read for one sample
+// lod = 0.5 log2(6 w^2 / (sampleCount pdf)), w the width of a source face
+// A rarely picked sample (small pdf) stands for a large patch of directions and reads a
+// blurrier level, which keeps a small bright spot such as the sun from turning into speckles
 float sourceLevel(float pdf, int sampleCount, float sourceSize) {
   float lod = 0.5 * log2(6.0 * sourceSize * sourceSize / (float(sampleCount) * pdf));
   // Never sharper than level 0 or blurrier than the 1 x 1 level

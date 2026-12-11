@@ -172,6 +172,7 @@ static MaterialTexture loadMaterialTexture(TextureLoader& loader, Model& model, 
     texture = loadTextureFile(imagePath.string(), result.settings);
   }
 
+  // Remember it and keep it for deleting with the model
   loader.loaded[key] = texture;
   if (texture != 0) {
     model.textures.push_back(texture);
@@ -181,10 +182,9 @@ static MaterialTexture loadMaterialTexture(TextureLoader& loader, Model& model, 
 }
 
 
-// Print a warning when a drawn texture uses something the viewer does not apply yet
+// Print a warning when this texture has a transform, which the viewer does not apply
 static void warnAboutTexture(const aiMaterial* material, aiTextureType type, const char* what) {
-  // A texture transform (the glTF KHR_texture_transform extension) moves, turns or scales
-  // the texture coordinates of one texture
+  // A texture transform moves, turns or scales the texture coordinates
   const aiMaterialProperty* property = nullptr;
   if (aiGetMaterialProperty(material, AI_MATKEY_UVTRANSFORM(type, 0), &property) == AI_SUCCESS) {
     std::printf("  Warning: the %s texture has a texture transform, which is not applied\n", what);
@@ -226,6 +226,7 @@ static Material readMaterial(TextureLoader& loader, Model& model, const aiMateri
     material.baseColorFactor = glm::vec4(color.r, color.g, color.b, color.a);
   }
 
+  // Metallic and roughness factors, with defaults for files without them
   float value;
   material.metallicFactor = 0.0f;
   if (source->Get(AI_MATKEY_METALLIC_FACTOR, value) == AI_SUCCESS) {
@@ -236,6 +237,7 @@ static Material readMaterial(TextureLoader& loader, Model& model, const aiMateri
     material.roughnessFactor = value;
   }
 
+  // Emissive color, normal scale and occlusion strength
   aiColor3D emissive;
   if (source->Get(AI_MATKEY_COLOR_EMISSIVE, emissive) == AI_SUCCESS) {
     material.emissiveFactor = glm::vec3(emissive.r, emissive.g, emissive.b);
@@ -260,12 +262,13 @@ static Material readMaterial(TextureLoader& loader, Model& model, const aiMateri
   if (source->Get(AI_MATKEY_GLTF_ALPHACUTOFF, value) == AI_SUCCESS) {
     material.alphaCutoff = value;
   }
+  // Both sides drawn or only the front
   int twoSided;
   if (source->Get(AI_MATKEY_TWOSIDED, twoSided) == AI_SUCCESS) {
     material.doubleSided = (twoSided != 0);
   }
 
-  // Textures. Assimp files the glTF occlusion texture under "lightmap".
+  // Textures: Assimp files the glTF occlusion texture under "lightmap"
   aiTextureType baseColorType = aiTextureType_BASE_COLOR;
   // Base color and emissive hold colors (sRGB), the others hold data
   material.baseColorTexture = loadMaterialTexture(loader, model, source, baseColorType, true);
@@ -316,16 +319,15 @@ static Material readMaterial(TextureLoader& loader, Model& model, const aiMateri
 // Returns false if the mesh has no triangles (only points or lines).
 static bool readMesh(const aiMesh* source, const glm::mat4& transform, bool colorHasAlpha, Mesh& mesh,
                      glm::vec3& boundsMin, glm::vec3& boundsMax, bool& firstVertex) {
-  // Normals are turned with the inverse transpose of the transform, which keeps them at a right
-  // angle to the surface when the node is stretched more along one axis than another
+  // The node's turn and scale, and its inverse transpose for normals (right when stretched too)
   glm::mat3 turn = glm::mat3(transform);
   glm::mat3 normalTurn = glm::transpose(glm::inverse(turn));
 
-  // A transform with a negative determinant mirrors the mesh (for example a scale of -1 along one
-  // axis), which also turns the order of each triangle's corners around on screen. As in glTF,
-  // the corners are then listed the other way round, so the front faces stay counterclockwise.
+  // A negative determinant means a mirrored mesh, which flips the corner order of each triangle
+  // The corners are listed the other way round then, so front faces stay counterclockwise
   bool mirrored = glm::determinant(turn) < 0.0f;
 
+  // Triangle indices
   std::vector<unsigned int> indices;
   for (unsigned int i = 0; i < source->mNumFaces; i++) {
     const aiFace& face = source->mFaces[i];
@@ -345,19 +347,20 @@ static bool readMesh(const aiMesh* source, const glm::mat4& transform, bool colo
   }
 
 
+  // Vertex data, moved into model space
   std::vector<float> vertices;
   for (unsigned int i = 0; i < source->mNumVertices; i++) {
+    // Position
     glm::vec3 position(source->mVertices[i].x, source->mVertices[i].y, source->mVertices[i].z);
     position = glm::vec3(transform * glm::vec4(position, 1.0f));
 
-    // Normals are always there because we ask Assimp to make them if the file has none
+    // Normal from the file or made by Assimp; straight up if there is none
     glm::vec3 normal(0.0f, 1.0f, 0.0f);
     if (source->HasNormals()) {
       normal = glm::vec3(source->mNormals[i].x, source->mNormals[i].y, source->mNormals[i].z);
     }
     glm::vec3 worldNormal = glm::normalize(normalTurn * normal);
-    // A node scaled to zero along an axis squashes its mesh flat. Then the inverse does not exist
-    // and the normal comes out as not a number, so the file's own normal is kept instead.
+    // A node scaled to zero has no inverse and gives no number, so the normal stays unturned
     if (!std::isfinite(worldNormal.x) || !std::isfinite(worldNormal.y) || !std::isfinite(worldNormal.z)) {
       worldNormal = normal;
     }
@@ -373,15 +376,9 @@ static bool readMesh(const aiMesh* source, const glm::mat4& transform, bool colo
       uv1 = glm::vec2(source->mTextureCoords[1][i].x, source->mTextureCoords[1][i].y);
     }
 
-    // Tangent for the normal map: the direction in which U grows along the surface
-    // When the file has tangents, Assimp gives a tangent and a bitangent made from them with the
-    // glTF rule. We keep the tangent and store in the fourth number whether the bitangent is
-    // cross(normal, tangent) (1) or the opposite (-1), as glTF does. In glTF the bitangent points
-    // up the image (green is "up" in a normal map).
-    // A mirrored node (see above) turns cross(normal, tangent) around but not the way up the
-    // image, so the side is turned around too.
-    // Without tangents in the file the fourth number stays 0, which tells the shader to work the
-    // tangent out for each pixel from the normal map's own texture coordinates (mappedNormal).
+    // Tangent for the normal map: direction in which U grows; the fourth number is the bitangent side
+    // (1 if the bitangent is cross(normal, tangent), -1 if opposite, turned around when mirrored)
+    // 0 means the file has no tangents and the shader works them out per pixel
     glm::vec4 tangent(0.0f);
     if (source->HasTangentsAndBitangents()) {
       glm::vec3 t(source->mTangents[i].x, source->mTangents[i].y, source->mTangents[i].z);
@@ -401,6 +398,7 @@ static bool readMesh(const aiMesh* source, const glm::mat4& transform, bool colo
       color = glm::vec4(c.r, c.g, c.b, colorHasAlpha ? c.a : 1.0f);
     }
 
+    // One vertex in the layout of the mesh
     float vertex[FLOATS_PER_VERTEX] = { position.x, position.y, position.z,
                                         worldNormal.x, worldNormal.y, worldNormal.z,
                                         uv.x, uv.y, tangent.x, tangent.y, tangent.z, tangent.w,
@@ -417,6 +415,7 @@ static bool readMesh(const aiMesh* source, const glm::mat4& transform, bool colo
     boundsMax = glm::max(boundsMax, position);
   }
 
+  // Upload
   mesh = createMesh(vertices, indices);
   std::printf("  Mesh \"%s\": %u vertices, %d triangles, material %u\n", source->mName.C_Str(),
               source->mNumVertices, (int)indices.size() / 3, source->mMaterialIndex);
@@ -425,13 +424,11 @@ static bool readMesh(const aiMesh* source, const glm::mat4& transform, bool colo
 
 
 // Read the meshes of a node and of all the nodes below it
-// Each node has a transform relative to its parent, so the transform of a node in the model is
-// the parent's one times its own. A mesh used by two nodes is read twice, once for each place.
+// A node's transform is its parent's times its own. A mesh used by two nodes is read twice.
 static void readNode(const aiScene* scene, const aiNode* node, const glm::mat4& parentTransform,
                      const std::vector<Material>& materials, const std::vector<bool>& colorHasAlpha,
                      Model& model, bool& firstVertex) {
-  // Assimp stores its matrices row by row and glm column by column, so the matrix read straight
-  // from memory is the transpose and is turned back
+  // Assimp matrices are row by row and glm column by column, so transpose
   glm::mat4 transform = parentTransform * glm::transpose(glm::make_mat4(&node->mTransformation.a1));
 
   for (unsigned int i = 0; i < node->mNumMeshes; i++) {
@@ -448,47 +445,53 @@ static void readNode(const aiScene* scene, const aiNode* node, const glm::mat4& 
     model.parts.push_back(part);
   }
 
+  // Children
   for (unsigned int i = 0; i < node->mNumChildren; i++) {
     readNode(scene, node->mChildren[i], transform, materials, colorHasAlpha, model, firstVertex);
   }
 }
 
 
-// For each glTF primitive, in the order of the file, whether its vertex color has an alpha
-// glTF stores a vertex color with or without alpha (accessor type VEC4 or VEC3). Assimp gives a
-// color without alpha an alpha of 0 and does not say which kind it was, so the file's JSON text is
-// read here to find out. Assimp makes one mesh for each primitive, in this same order.
-// Returns an empty list if the file cannot be read.
+// Whether each glTF primitive's vertex color has an alpha, in file order
+// Assimp gives a color without alpha an alpha of 0 and does not say which kind it was,
+// so the file's JSON text is read here (accessor type VEC4 or VEC3)
+// Returns an empty list if the file cannot be read
 static std::vector<bool> readGltfColorAlpha(const std::string& path, bool binary) {
   std::vector<bool> hasAlpha;
+  // Read the whole file
   std::ifstream file(path, std::ios::binary);
   std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   if (binary) {
-    // A .glb file starts with 12 bytes of header, then the length of the first part (4 bytes), its
-    // kind (4 bytes) and the JSON text itself
+    // .glb: 12 bytes of header, then length (4) and kind (4) of the JSON part
+    // Too short to hold that
     if (text.size() < 20) {
       return hasAlpha;
     }
     std::uint32_t length = 0;
     std::memcpy(&length, &text[12], 4);
+    // Length runs past the end of the file
     if (length > text.size() - 20) {
       return hasAlpha;
     }
     text = text.substr(20, length);
   }
 
+  // Parse the JSON
   rapidjson::Document json;
   json.Parse(text.c_str(), text.size());
   if (json.HasParseError() || !json.IsObject() || !json.HasMember("meshes") || !json["meshes"].IsArray()) {
     return hasAlpha;
   }
   bool haveAccessors = json.HasMember("accessors") && json["accessors"].IsArray();
+  // One entry per primitive, mesh by mesh
   for (const rapidjson::Value& mesh : json["meshes"].GetArray()) {
+    // Broken file: give up
     if (!mesh.IsObject() || !mesh.HasMember("primitives") || !mesh["primitives"].IsArray()) {
       return std::vector<bool>();
     }
     for (const rapidjson::Value& primitive : mesh["primitives"].GetArray()) {
       bool alpha = false;
+      // COLOR_0 names an accessor; its type says VEC3 or VEC4
       if (haveAccessors && primitive.IsObject() && primitive.HasMember("attributes") &&
           primitive["attributes"].IsObject() && primitive["attributes"].HasMember("COLOR_0") &&
           primitive["attributes"]["COLOR_0"].IsUint()) {
@@ -511,16 +514,9 @@ Model loadModel(const std::string& path) {
   Model model;
   std::printf("Loading model %s\n", path.c_str());
 
-  // What Assimp does to the data after reading it:
-  // - Triangulate: split polygons with more than three corners into triangles
-  // - GenSmoothNormals: make normals if the file has none
-  // - JoinIdenticalVertices: share vertices between triangles so the index buffer is used
-  // - FlipUVs: Assimp hands out texture coordinates with V counting from the bottom of the image,
-  //   for every format (it turns the glTF ones around to get there). Flipping them makes V count
-  //   from the top again, which matches images uploaded first row first, as we do.
-  //   So the images themselves are never flipped.
-  // The node transforms, which put each mesh where the file wants it, are applied by readNode.
-  // Tangents are taken only from the file; without them the shader works them out (see readMesh).
+  // What Assimp does after reading: split polygons into triangles, make normals if missing,
+  // share identical vertices, and flip V so it counts from the top like our images
+  // Tangents come only from the file (see readMesh)
   unsigned int steps = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_JoinIdenticalVertices |
                        aiProcess_FlipUVs;
 
@@ -540,6 +536,7 @@ Model loadModel(const std::string& path) {
   TextureLoader loader;
   loader.scene = scene;
   loader.folder = std::filesystem::path(path).parent_path();
+  // File type, lower case
   std::string extension = std::filesystem::path(path).extension().string();
   for (char& c : extension) {
     c = (char)std::tolower((unsigned char)c);
@@ -551,9 +548,8 @@ Model loadModel(const std::string& path) {
     model.materialNames.push_back(scene->mMaterials[i]->GetName().C_Str());
   }
 
-  // Whether each mesh's vertex color has an alpha. Other formats come with alpha already; for
-  // glTF the file says it (see readGltfColorAlpha). If that cannot be read, glTF colors count as
-  // having no alpha, which leaves them visible.
+  // Whether each mesh's vertex color has an alpha: other formats always do, glTF files say it
+  // If that cannot be read, glTF colors count as having no alpha, which leaves them visible
   std::vector<bool> colorHasAlpha(scene->mNumMeshes, !loader.isGltf);
   if (loader.isGltf) {
     std::vector<bool> fromFile = readGltfColorAlpha(path, extension == ".glb");
@@ -567,11 +563,13 @@ Model loadModel(const std::string& path) {
   // Then the meshes, each with its material, going through the nodes from the top one down
   bool firstVertex = true;
   readNode(scene, scene->mRootNode, glm::mat4(1.0f), materials, colorHasAlpha, model, firstVertex);
+  // Which materials some mesh uses
   model.materialUsed.assign(model.materialNames.size(), false);
   for (const ModelPart& part : model.parts) {
     model.materialUsed[part.materialIndex] = true;
   }
 
+  // Nothing to draw
   if (model.parts.empty()) {
     std::printf("Could not load the model %s: it has no triangles\n", path.c_str());
     deleteModel(model);
@@ -579,6 +577,7 @@ Model loadModel(const std::string& path) {
     return model;
   }
 
+  // Summary
   std::printf("Loaded %d meshes, %u materials, %d textures (images inside the file: %u)\n",
               (int)model.parts.size(), scene->mNumMaterials, (int)model.textures.size(), scene->mNumTextures);
   std::printf("Bounds from (%.3f %.3f %.3f) to (%.3f %.3f %.3f)\n", model.boundsMin.x, model.boundsMin.y,

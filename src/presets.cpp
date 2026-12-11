@@ -8,17 +8,12 @@
 #include <sstream>
 
 
-// Toon styles
-// The values follow the order of the fields in ToonStylePreset, one group per line.
-// Soft toon is the same as the defaults in settings.h, and Classic toon keeps the band colors at
-// their default white, so both look as they did before the band colors were added. All three
-// put the rim light settings back to their defaults (rim off), so a style never turns it on by surprise,
-// and turn Band colors, Toon shadow and Highlight on, so a style always shows all of itself.
-// The three-band first and second edges must stay at least 0.05 apart, like the sliders keep them,
-// because applyToonStyle copies them as they are.
 // White band color, which leaves the base color as it is
 static const glm::vec3 WHITE = glm::vec3(1.0f, 1.0f, 1.0f);
 
+// Toon styles
+// The values follow the order of the fields in ToonStylePreset, one group per line
+// Soft toon is the same as the defaults in settings.h; all three leave the rim off
 const ToonStylePreset TOON_STYLE_PRESETS[TOON_STYLE_PRESET_COUNT] = {
   {
     "Soft toon", "Two bands, sky ambient, highlight over the bands (the defaults)",
@@ -74,8 +69,8 @@ const ToonStylePreset TOON_STYLE_PRESETS[TOON_STYLE_PRESET_COUNT] = {
 
 
 // Mixes
-// Weights in the order shadow, diffuse, specular, ambient, reflections, rim; 0 is PBR and 1 is NPR.
-// The rim follows the toon side of each mix: full where the diffuse is toon, none where it is real.
+// Weights in the order shadow, diffuse, specular, ambient, reflections, rim; 0 is PBR and 1 is NPR
+// The rim is full where the diffuse is toon, none where it is real
 const MixPreset MIX_PRESETS[MIX_PRESET_COUNT] = {
   //  name, tip,
   //  { shadow, diffuse, specular, ambient, reflections, rim }, tone mapping
@@ -91,10 +86,8 @@ const MixPreset MIX_PRESETS[MIX_PRESET_COUNT] = {
 
 
 // Styles
-// The values follow the order of the fields in StylePreset, the NPR shading in the order of
-// ToonStylePreset. Picked by eye on the sphere, the sphere grid and FlightHelmet, all with the
-// partly cloudy sky so the looks are easy to compare. Every style keeps Toon normal maps on and
-// the Natural blend Softness at its default. The panel wraps the tips to the tooltip width.
+// The values follow the order of the fields in StylePreset, the NPR shading as in ToonStylePreset
+// Picked by eye with the partly cloudy sky, so the looks are easy to compare
 const StylePreset STYLE_PRESETS[STYLE_PRESET_COUNT] = {
   {
     "Anime cel",
@@ -250,7 +243,7 @@ const StylePreset STYLE_PRESETS[STYLE_PRESET_COUNT] = {
 };
 
 
-// Copy a toon style into the settings, every NPR shading value and nothing else
+// Copy a toon style into the settings: ramp, shadow, highlight, ambient and rim, nothing else
 void applyToonStyle(Settings& settings, const ToonStylePreset& preset) {
   settings.rampChoice = preset.rampChoice;
   settings.twoBandEdge = preset.twoBandEdge;
@@ -286,7 +279,6 @@ void applyToonStyle(Settings& settings, const ToonStylePreset& preset) {
 
 
 // Copy a mix into the settings, the first six blend sliders and Tone mapping, nothing else
-// The Outline slider is left as it is.
 void applyMix(Settings& settings, const MixPreset& preset) {
   for (int i = 0; i < WEIGHT_OUTLINE; i++) {
     settings.weights[i] = preset.weights[i];
@@ -325,9 +317,8 @@ void applyStyle(Settings& settings, const StylePreset& style) {
 
 
 // Names an older version of the program wrote that it no longer reads
-// toonMetalMix was a menu for how a metal's toon reflection went with its toon shading, which the
-// Reflection share slider replaced. naturalBlend and naturalSoftness were one Natural blend tick and
-// Softness for all terms, before each blend slider got its own.
+// toonMetalMix was replaced by the Reflection share slider; naturalBlend and naturalSoftness
+// were one tick and one Softness for all terms, before each slider got its own
 static const char* OLD_PRESET_KEYS[] = { "toonMetalMix", "naturalBlend", "naturalSoftness" };
 
 // Names of the Natural blend tick and Softness of each blend slider, in the order of weights
@@ -342,14 +333,8 @@ static const char* NATURAL_SOFTNESS_KEYS[WEIGHT_COUNT] = {
 };
 
 // The settings a saved preset holds, with their names in the file
-// This list is the only place that names them: saving, loading and applying all go through it.
-// It covers the 37 values of applyToonStyle and applyMix together, plus the three toon reflections
-// settings, the three outline settings, the Outline blend slider, the seven Natural blend ticks
-// and their seven Softness values, Toon normal maps and NPR uses tone mapping (60 in all).
-// Of the built-in presets only the styles set all of them. The weights and the Natural blend
-// values are arrays in Settings, so they get their own names here.
+// Saving, loading and applying all go through this list (60 values)
 // A file saved before a setting was added has no line for it, and the setting keeps its default
-// (toon reflections Off, or Highlight on, for example).
 std::vector<PresetField> presetFields(Settings& s) {
   return {
     // NPR shading, what a toon style sets
@@ -426,6 +411,7 @@ std::vector<PresetField> presetFields(Settings& s) {
 // Copy the values of one field list into another made the same way, and nothing else
 void copyFields(const std::vector<PresetField>& to, const std::vector<PresetField>& from) {
   for (int i = 0; i < (int)to.size(); i++) {
+    // Each field has exactly one kind of value: number, menu choice, tick box or color
     if (to[i].number != nullptr) {
       *to[i].number = *from[i].number;
     } else if (to[i].choice != nullptr) {
@@ -446,16 +432,15 @@ static void copyPresetFields(Settings& to, Settings& from) {
 
 
 // Whether two numbers are the same within the tolerance of the style buttons
-// 0.0005 is far below what a slider step changes, but still covers rounding.
+// 0.0005 is far below a slider step but covers rounding
 static bool sameNumber(float a, float b) {
   return std::fabs(a - b) <= 0.0005f;
 }
 
 
 // What each style gives, made once with applyStyle itself on default settings
-// applyStyle sets all the saved preset values, so the defaults underneath never show through.
-// styleResultFields is the saved preset list of each result, also made once. Its pointers point
-// into styleResults, which never moves, so they stay good.
+// styleResultFields is the saved preset list of each result, also made once
+// Its pointers point into styleResults, which never moves
 static Settings styleResults[STYLE_PRESET_COUNT];
 static std::vector<PresetField> styleResultFields[STYLE_PRESET_COUNT];
 static bool styleResultsMade = false;
@@ -463,13 +448,13 @@ static bool styleResultsMade = false;
 
 // Whether every value applyStyle sets still has the style's value: the saved preset list, then
 // the six values the list does not have (the ones at the end of applyStyle)
-// currentFields is the saved preset list of current and wantedFields the one of wanted, so the
-// lists are not made again for every style.
+// currentFields and wantedFields are the lists of the two Settings, so they are made only once
 static bool styleStillOn(Settings& current, const std::vector<PresetField>& currentFields,
                          Settings& wanted, const std::vector<PresetField>& wantedFields) {
   for (int i = 0; i < (int)currentFields.size(); i++) {
     const PresetField& a = currentFields[i];
     const PresetField& b = wantedFields[i];
+    // Compare each field by its kind: number and color within the tolerance, the rest exactly
     if (a.number != nullptr && !sameNumber(*a.number, *b.number)) {
       return false;
     }
@@ -485,6 +470,7 @@ static bool styleStillOn(Settings& current, const std::vector<PresetField>& curr
       return false;
     }
   }
+  // The six values that are not in the list
   return current.toneCurve == wanted.toneCurve && sameNumber(current.exposure, wanted.exposure) &&
          current.environmentChoice == wanted.environmentChoice &&
          sameNumber(current.environmentRotation, wanted.environmentRotation) &&
@@ -494,9 +480,9 @@ static bool styleStillOn(Settings& current, const std::vector<PresetField>& curr
 
 
 // The style whose values the settings still have, or -1 when none
-// The panel asks this every frame, so the style results and their lists are made only once, the
-// list of the settings once per call, and the settings are not copied.
+// The panel asks this every frame, so the style results are made only once
 int matchingStyle(Settings& settings) {
+  // First call: make each style's result
   if (!styleResultsMade) {
     for (int i = 0; i < STYLE_PRESET_COUNT; i++) {
       applyStyle(styleResults[i], STYLE_PRESETS[i]);
@@ -525,9 +511,9 @@ static bool readNumber(std::istringstream& line, const PresetField& field, float
 
 
 // Read the value of one setting line into a field
-// Returns false when the value is not valid or when anything but spaces follows it, and then the
-// field keeps its old value.
+// Returns false when the value is not valid or anything but spaces follows it
 bool readField(std::istringstream& line, const PresetField& field) {
+  // Each kind of field reads its own kind of value: number, menu choice, tick box or color
   if (field.number != nullptr) {
     float value = 0.0f;
     if (!readNumber(line, field, value)) {
@@ -569,21 +555,17 @@ bool readField(std::istringstream& line, const PresetField& field) {
 
 
 // A name has 1 to SAVED_PRESET_NAME_MAX bytes and no "##" (a UTF-8 letter can take up to 4 bytes)
-// ImGui hides everything after "##" in a button, so such a name would show wrong.
+// ImGui hides everything after "##" in a button
 bool validPresetName(const std::string& name) {
   return !name.empty() && (int)name.size() <= SAVED_PRESET_NAME_MAX &&
          name.find("##") == std::string::npos;
 }
 
 
-// The file has one line "preset <name>" for each preset, then one line per setting with its
-// name from presetFields and its value, for example "twoBandEdge 0.55" or "ambientColor 0.2 0.2 0.2".
-// Empty lines and lines starting with # are skipped. A setting that is missing keeps its default,
-// so a file saved before a setting existed (the band colors or the rim light, for example) still
-// loads.
-// A line that can not be read is skipped and counted. An unknown name ends the current preset, so
-// a mistyped "preset" line can not let the next settings change the preset before it. Names of
-// settings the program no longer has (see OLD_PRESET_KEYS) are skipped quietly.
+// File format: "preset <name>", then one line per setting, for example "twoBandEdge 0.55"
+// or "ambientColor 0.2 0.2 0.2"
+// Lines that can not be read are skipped and counted; an unknown name ends the current preset,
+// so a mistyped "preset" line can not change the preset before it
 std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& message) {
   std::vector<SavedPreset> presets;
   message = "";
@@ -607,6 +589,7 @@ std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& 
     if (!(line >> key) || key[0] == '#') {
       continue;
     }
+    // Names an older version wrote are skipped quietly
     bool old = false;
     for (const char* oldKey : OLD_PRESET_KEYS) {
       if (key == oldKey) {
@@ -653,6 +636,7 @@ std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& 
         }
       }
     }
+    // An unknown name ends the current preset
     if (!known) {
       current = -1;
     }
@@ -661,6 +645,7 @@ std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& 
     }
   }
 
+  // Tell the user about skipped lines
   if (badLines > 0) {
     message = "Skipped " + std::to_string(badLines) + " line(s) of the saved presets file that could not be read";
   }
@@ -669,8 +654,7 @@ std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& 
 
 
 // A number as short text that still reads back as exactly the same float
-// Six digits are enough for slider values such as 0.55. Nine digits always read back exactly
-// (std::numeric_limits<float>::max_digits10), so the loop stops at nine at the latest.
+// Six digits are enough for values such as 0.55; nine always read back exactly
 std::string numberText(float value) {
   std::string text;
   for (int digits = 6; digits <= 9; digits++) {
@@ -689,6 +673,7 @@ std::string numberText(float value) {
 
 // Write one setting line: the field's name and its value, true or false for a tick box
 void writeField(std::ostream& file, const PresetField& field) {
+  // The name, then the value of whichever kind the field is
   file << field.key;
   if (field.number != nullptr) {
     file << " " << numberText(*field.number);
@@ -705,10 +690,9 @@ void writeField(std::ostream& file, const PresetField& field) {
 
 
 // Close the finished temporary file and put it in place of the file at path
-// Returns false, and leaves the old file as it was, when anything went wrong.
-// rename does not replace an existing file on Windows, so the old file is first renamed to
-// "<path>.old" and only removed once the new one is in place. If the program stops in between,
-// one of the two is always there, and readableFile finds it at the next start.
+// Returns false, and leaves the old file as it was, when anything went wrong
+// rename does not replace a file on Windows, so the old one becomes "<path>.old" first and is
+// removed once the new one is in place; one of the two is always there
 bool replaceWithTempFile(std::ofstream& file, const std::string& tempPath, const std::string& path) {
   // Closing writes what is left in the buffer, so a full disk can still show up here
   file.close();
@@ -750,15 +734,15 @@ std::string readableFile(const std::string& path) {
 }
 
 
-// Writes every preset in the format loadSavedPresets reads, true and false for the tick box
-// The list goes to a temporary file first, and only when that worked does it replace the old
-// file, so a failed write never loses the presets that were there.
+// Write every preset in the format loadSavedPresets reads
+// The list goes to a temporary file first, so a failed write never loses the old presets
 bool writeSavedPresets(const std::string& path, const std::vector<SavedPreset>& presets) {
   std::string tempPath = path + ".tmp";
   std::ofstream file(tempPath);
   if (!file) {
     return false;
   }
+  // Header lines
   file << "# Saved presets of the viewer, written by the Save current button\n";
   file << "# \"preset <name>\" starts a preset, then each line is a setting and its value\n";
   for (const SavedPreset& preset : presets) {

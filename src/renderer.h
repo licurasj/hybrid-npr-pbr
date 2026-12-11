@@ -33,24 +33,14 @@ const float GROUND_GAP = 0.005f;
 glm::mat4 lightMatrix(const Model& model, const Settings& settings);
 
 // Draw the shown model's depth as seen from the light into the shadow map
-// It binds the shadow map's framebuffer and sets the viewport to the map size. Afterwards
-// framebuffer 0 is bound, and the caller binds its own target and sets its viewport again.
-// The ground is not drawn: it only receives the shadow.
+// Leaves framebuffer 0 bound, so the caller binds its own target and viewport again
+// The ground is not drawn: it only receives the shadow
 void drawShadowMap(GLuint depthProgram, const ShadowMap& shadowMap, const Model& model,
                    const Settings& settings);
 
-// Draw the scene into the area left of the panel
-// The area is split into one strip per view of the current view mode,
-// and every strip uses the same camera and light.
-// Every mesh and material pair of the model is drawn in every strip.
-// environment is the environment image the physical side is lit by, with the maps made from it,
-// and brdfLookupTable the table the prefiltered method reads. The sky program draws it
-// behind the model on the cube mesh, unless the background is plain or a debug view is shown.
-// The line program draws the floor grid and the axis indicator in every strip.
-// ground is the floor plane, drawn with the model's program when its tick is on, and shadowMap
-// is the depth image drawShadowMap made this frame.
-// The outline program draws the outline around the model in the NPR and Hybrid strips while the
-// outline is on. sampleCount is the number of samples per pixel of the HDR target.
+// Draw the scene into the area left of the panel, one strip per view of the view mode
+// shadowMap is the depth image drawShadowMap made this frame
+// sampleCount is the number of samples per pixel of the HDR target
 void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, GLuint outlineProgram,
                const Model& model,
                const Model& ground, const ShadowMap& shadowMap,
@@ -59,11 +49,7 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, GLuint out
                const Settings& settings, int sceneWidth, int sceneHeight, int sampleCount);
 
 // Draw the HDR picture onto the window with exposure, the tone curve and the sRGB step
-// hdrImage is the multisample HDR color texture and sampleCount its number of samples per pixel.
-// The full-screen triangle has no vertex buffer, but
-// OpenGL still needs a vertex array bound to draw, so an empty one is passed in.
-// Each strip is drawn on its own, because PBR, Hybrid and NPR can get different amounts of
-// exposure and curve. sceneWidth is the same width drawScene was given.
-// Draws into whatever framebuffer is bound, which should be the window (framebuffer 0).
+// Each strip is drawn on its own, because the views can get different exposure and curve
+// Draws into the bound framebuffer, which should be the window (framebuffer 0)
 void drawToneMap(GLuint toneMapProgram, GLuint hdrImage, int sampleCount, GLuint emptyVertexArray,
                  const Settings& settings, int sceneWidth, int width, int height);

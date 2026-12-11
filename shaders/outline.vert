@@ -1,10 +1,8 @@
 #version 410 core
 
-// Outline pass (inverted hull): the model is drawn a second time, every corner pushed out along
-// its normal. Only the back faces of this bigger shell are drawn (the front faces are culled), so
-// it shows as a dark band just outside the model's edge and hides behind the model everywhere else.
-// The texture coordinates and the vertex color go on so cut-out parts leave out the pixels below
-// the same alpha cutoff as in the lighting pass (without its smooth cut-out edges).
+// Outline pass (inverted hull): the model drawn again, every corner pushed out along its normal
+// Only the back faces of this bigger shell are drawn, so it shows as a band around the model
+// Texture coordinates and vertex color go on for the alpha cutoff of cut-out parts
 
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
@@ -29,6 +27,7 @@ void main() {
 
   // The push is done in world space, so the line grows when the camera comes closer, like the model
   vec4 world = uModel * vec4(position, 1.0);
+  // Normal matrix: transpose(inverse(model))
   vec3 worldNormal = normalize(mat3(transpose(inverse(uModel))) * normal);
   world.xyz += worldNormal * uOutlineWidth;
 

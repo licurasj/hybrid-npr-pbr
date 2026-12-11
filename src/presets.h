@@ -10,12 +10,9 @@
 #include "settings.h"
 
 // Built-in presets: toon styles, mixes and whole-look styles (see StylePreset below)
-// A toon style sets the NPR shading settings and a mix sets the blend sliders, so any toon style
-// can be combined with any mix. Each preset sets every value it covers and nothing else, so
-// pressing it twice or after a restart gives the same values.
+// A toon style sets the NPR shading and a mix sets the blend sliders, so any pair can be combined
 
-// One toon style: every setting of the NPR shading section except the toon reflections, which
-// stay as they are (Toon normal maps and NPR uses tone mapping, in other sections, stay too)
+// One toon style: the ramp, shadow, highlight, ambient and rim settings of the NPR shading
 struct ToonStylePreset {
   const char* name;
   const char* tip;
@@ -46,6 +43,7 @@ struct ToonStylePreset {
   float highlightThreshold;
   float highlightStrength;
   bool highlightFollowsRamp;
+  // Ambient: source, color, takes band colors
   int toonAmbient;
   glm::vec3 ambientColor;
   bool ambientTakesBandColors;
@@ -68,11 +66,9 @@ struct MixPreset {
   float toneMappingWeight;
 };
 
-// One style: a whole look in one click, shown in the Style part above the Presets of the Blend
-// section. It sets every value a saved preset holds (see below), plus the tone curve, exposure and
-// the sky, so nothing is left over from the look before. It leaves the light, the shadows, the
-// view, the model, the camera, the sphere material, Realistic normal maps, Normal strength, the
-// environment method and each material's Own blend and Own outline as they are.
+// One style: a whole look in one click
+// It sets every value a saved preset holds (see below), plus the tone curve, exposure and the sky
+// It leaves the light, shadows, view, model, camera and each material's own values as they are
 struct StylePreset {
   const char* name;
   // What it looks like and how it blends, then what it is modelled on
@@ -110,7 +106,7 @@ extern const ToonStylePreset TOON_STYLE_PRESETS[TOON_STYLE_PRESET_COUNT];
 extern const MixPreset MIX_PRESETS[MIX_PRESET_COUNT];
 extern const StylePreset STYLE_PRESETS[STYLE_PRESET_COUNT];
 
-// Copy a toon style into the settings, every NPR shading value and nothing else
+// Copy a toon style into the settings: ramp, shadow, highlight, ambient and rim, nothing else
 void applyToonStyle(Settings& settings, const ToonStylePreset& preset);
 
 // Copy a mix into the settings, the first six blend sliders and Tone mapping, nothing else
@@ -127,10 +123,9 @@ int matchingStyle(Settings& settings);
 
 
 // Saved presets, made with the Save current button and kept in a text file
-// A saved preset holds both rows at once: every NPR shading setting (the toon reflections
-// too), the outline settings, the seven blend sliders, the Tone mapping slider, the seven Natural
-// blend ticks and their Softness values, Toon normal maps and NPR uses tone mapping.
-// Only those settings of values are used; the rest of it stays at the defaults.
+// A saved preset holds every NPR shading setting (the toon reflections too), the outline settings,
+// the seven blend sliders, Tone mapping, the Natural blend ticks and Softness values, Toon normal
+// maps and NPR uses tone mapping; everything else in values stays at the defaults
 struct SavedPreset {
   std::string name;
   Settings values;
@@ -146,25 +141,20 @@ bool validPresetName(const std::string& name);
 SavedPreset makeSavedPreset(const std::string& name, const Settings& settings);
 
 // Read the saved presets from a file
-// A missing file gives an empty list. Lines that can not be read are skipped, and message then
-// says how many; otherwise message is left empty. Numbers are kept in the panel's slider ranges.
+// A missing file gives an empty list; lines that can not be read are skipped and counted in message
 std::vector<SavedPreset> loadSavedPresets(const std::string& path, std::string& message);
 
 // Write the whole list to the file, returns false when the file can not be written
 // The old file is only replaced once the new one is complete.
 bool writeSavedPresets(const std::string& path, const std::vector<SavedPreset>& presets);
 
-// Copy a saved preset into the settings, both rows and nothing else
+// Copy a saved preset into the settings, every value of the list above and nothing else
 void applySavedPreset(Settings& settings, const SavedPreset& preset);
 
 
-// The field list behind the saved presets, also used by the model setups (setups.cpp)
-// One setting of a saved preset: its name in the file, where it lives, and the range a loaded
-// value is kept in.
-// Exactly one of the four pointers is set, the one that matches the kind of value. The ranges are
-// the ranges of the panel's sliders and menus in ui.cpp, so a hand-edited file can not give a value
-// the panel could not show. color is any value of three numbers (the setups also use it for the
-// camera target).
+// The field list behind the saved presets, also used by the model setups
+// One setting: its name in the file, where it lives, and the range a loaded value is kept in
+// Exactly one of the four pointers is set, the one that matches the kind of value
 struct PresetField {
   const char* key;
   float* number;
@@ -182,8 +172,8 @@ std::vector<PresetField> presetFields(Settings& s);
 void copyFields(const std::vector<PresetField>& to, const std::vector<PresetField>& from);
 
 // Read the value of a setting line (the rest after its name) into a field
-// Returns false when the value is not valid or anything but spaces follows it; the field then
-// keeps its old value. Numbers are kept in the field's range.
+// Returns false when the value is not valid or anything but spaces follows it
+// The field then keeps its old value
 bool readField(std::istringstream& line, const PresetField& field);
 
 // Write one setting line, "name value", in the format readField reads

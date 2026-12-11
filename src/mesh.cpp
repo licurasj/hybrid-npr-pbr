@@ -14,6 +14,7 @@ Mesh createSphere(int stacks, int slices, glm::vec3 center, float radius) {
   // Each vertex is position, normal, texture coordinate, tangent, second texture coordinate and color
   std::vector<float> vertices;
   for (int i = 0; i <= stacks; i++) {
+    // Point on the sphere from two angles: theta from the top pole, phi around the middle
     float theta = glm::pi<float>() * i / stacks;
     for (int j = 0; j <= slices; j++) {
       float phi = 2.0f * glm::pi<float>() * j / slices;
@@ -21,6 +22,7 @@ Mesh createSphere(int stacks, int slices, glm::vec3 center, float radius) {
 
       // p is the point on a unit sphere, which is also the normal
       glm::vec3 position = center + radius * p;
+      // Position, normal, texture coordinate
       vertices.push_back(position.x);
       vertices.push_back(position.y);
       vertices.push_back(position.z);
@@ -30,10 +32,9 @@ Mesh createSphere(int stacks, int slices, glm::vec3 center, float radius) {
       vertices.push_back((float)j / slices);
       vertices.push_back((float)i / stacks);
 
-      // The tangent points the way U grows, which is around the sphere
-      // V grows from the top pole down, and glTF wants the bitangent to point up the image (the way
-      // V shrinks), which is toward the top pole. cross(normal, tangent) points toward the bottom
-      // pole, so the fourth number is -1.
+      // The tangent points the way U grows, around the sphere
+      // The bitangent should point up the image (toward the top pole), cross(normal, tangent) points
+      // the other way, so the fourth number is -1
       vertices.push_back(-glm::sin(phi));
       vertices.push_back(0.0f);
       vertices.push_back(glm::cos(phi));
@@ -55,6 +56,7 @@ Mesh createSphere(int stacks, int slices, glm::vec3 center, float radius) {
   std::vector<unsigned int> indices;
   for (int i = 0; i < stacks; i++) {
     for (int j = 0; j < slices; j++) {
+      // Vertex index = row x (slices + 1) + column; b is the vertex one row below a
       unsigned int a = i * (slices + 1) + j;
       unsigned int b = a + slices + 1;
       indices.push_back(a);
@@ -105,6 +107,7 @@ Mesh createPlane(float halfSize, float height) {
 Mesh createMesh(const std::vector<float>& vertices, const std::vector<unsigned int>& indices) {
   Mesh mesh;
   mesh.indexCount = (int)indices.size();
+  // Vertex array, vertex buffer and index buffer
   glGenVertexArrays(1, &mesh.vao);
   glBindVertexArray(mesh.vao);
 
@@ -116,8 +119,7 @@ Mesh createMesh(const std::vector<float>& vertices, const std::vector<unsigned i
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(), GL_STATIC_DRAW);
 
-  // Attribute 0 is the position, 1 the normal, 2 the texture coordinate, 3 the tangent,
-  // 4 the second texture coordinate and 5 the color
+  // Attributes: 0 position, 1 normal, 2 texture coordinate, 3 tangent, 4 second texture coordinate, 5 color
   GLsizei stride = FLOATS_PER_VERTEX * sizeof(float);
   glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
   glEnableVertexAttribArray(0);
@@ -189,6 +191,7 @@ static void addLine(std::vector<float>& vertices, glm::vec3 a, glm::vec3 b, glm:
 static LineMesh uploadLines(const std::vector<float>& vertices) {
   LineMesh lines;
   lines.vertexCount = (int)vertices.size() / 6;
+  // Vertex array and vertex buffer
   glGenVertexArrays(1, &lines.vao);
   glBindVertexArray(lines.vao);
 
@@ -216,10 +219,12 @@ LineMesh createGrid(int size, float height) {
   glm::vec3 gray = srgbToLinear(glm::vec3(0.30f, 0.30f, 0.30f));
   glm::vec3 xColor = srgbToLinear(glm::vec3(0.55f, 0.27f, 0.27f));
   glm::vec3 zColor = srgbToLinear(glm::vec3(0.27f, 0.36f, 0.58f));
+  // Grid runs from -half to +half
   float half = size / 2.0f;
 
   std::vector<float> vertices;
   for (int i = 0; i <= size; i++) {
+    // Offset of this line from the middle of the grid
     float offset = i - half;
 
     // A line along X at this Z
@@ -255,9 +260,8 @@ LineMesh createAxes(float length) {
 
 
 // Draw the lines with the shader program that is in use
-// The lines are always 1 pixel wide. A Mac only gives an OpenGL 4.1 core context
-// with forward compatibility, and there glLineWidth above 1 is not allowed.
-// On high density screens such as a Mac Retina screen the lines look thinner.
+// The lines are always 1 pixel wide: a Mac core context does not allow glLineWidth above 1
+// On high density screens the lines look thinner
 void drawLines(const LineMesh& lines) {
   glBindVertexArray(lines.vao);
   glDrawArrays(GL_LINES, 0, lines.vertexCount);

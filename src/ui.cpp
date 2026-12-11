@@ -27,11 +27,9 @@ float uiScale = 1.0f;
 // OpenGL version text shown in the info block
 std::string glVersionText;
 
-// System fonts with Chinese and Japanese letters, tried in this order; the first one found is
-// added to the panel font. ImGui's own font only has Latin letters, and these fonts come with the
-// system, so no font file has to be part of the project.
-// Windows: Microsoft YaHei, Yu Gothic, Meiryo. macOS: PingFang, Hiragino.
-// Linux: Noto Sans CJK, where the common distributions put it.
+// System fonts with Chinese and Japanese letters (ImGui's own font only has Latin ones)
+// The first one found is added to the panel font, so no font file is part of the project
+// Windows first, then macOS, then Linux
 static const char* const CJK_FONT_FILES[] = {
   "C:/Windows/Fonts/msyh.ttc",
   "C:/Windows/Fonts/YuGothM.ttc",
@@ -104,12 +102,14 @@ static void applyPanelTheme() {
   ImGuiStyle& style = ImGui::GetStyle();
   ImVec4* colors = style.Colors;
 
+  // The main colors of the theme
   ImVec4 panel = ImVec4(0.196f, 0.196f, 0.196f, 1.0f);
   ImVec4 dark = ImVec4(0.125f, 0.125f, 0.125f, 1.0f);
   ImVec4 line = ImVec4(0.11f, 0.11f, 0.11f, 1.0f);
   ImVec4 accent = ImVec4(0.29f, 0.53f, 0.80f, 1.0f);
   ImVec4 accentBright = ImVec4(0.38f, 0.62f, 0.90f, 1.0f);
 
+  // Text, window, popup and border
   colors[ImGuiCol_Text] = ImVec4(0.86f, 0.86f, 0.86f, 1.0f);
   colors[ImGuiCol_TextDisabled] = ImVec4(0.55f, 0.55f, 0.55f, 1.0f);
   colors[ImGuiCol_WindowBg] = panel;
@@ -132,6 +132,7 @@ static void applyPanelTheme() {
   colors[ImGuiCol_HeaderHovered] = ImVec4(0.30f, 0.30f, 0.30f, 1.0f);
   colors[ImGuiCol_HeaderActive] = ImVec4(0.33f, 0.33f, 0.33f, 1.0f);
 
+  // Buttons turn blue while pressed
   colors[ImGuiCol_Button] = ImVec4(0.27f, 0.27f, 0.27f, 1.0f);
   colors[ImGuiCol_ButtonHovered] = ImVec4(0.33f, 0.33f, 0.33f, 1.0f);
   colors[ImGuiCol_ButtonActive] = accent;
@@ -142,6 +143,7 @@ static void applyPanelTheme() {
   colors[ImGuiCol_CheckMark] = accentBright;
   colors[ImGuiCol_TextSelectedBg] = ImVec4(0.29f, 0.53f, 0.80f, 0.4f);
 
+  // Separator, scroll bar and the hidden resize grip
   colors[ImGuiCol_Separator] = line;
   colors[ImGuiCol_ScrollbarBg] = panel;
   colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.30f, 0.30f, 0.30f, 1.0f);
@@ -160,7 +162,7 @@ static void applyPanelTheme() {
 
 // Names in the debug view menu, in the order the shader checks them
 // Kept in step by hand with the uDebugView checks in shaders/hybrid_main.glsl and the DEBUG_
-// numbers in renderer.cpp (and the 8 below): a new view changes all three.
+// numbers in renderer.cpp (and debugViewWantsToneMapping below): a new view changes all of them
 static const char* const DEBUG_VIEW_NAMES[] = {
   "Default", "Base color", "Emissive", "Metallic", "Roughness", "Normal", "Occlusion",
   "Shadow visibility", "Diffuse only", "Specular only", "Ambient only", "Reflections only",
@@ -169,8 +171,8 @@ static const char* const DEBUG_VIEW_NAMES[] = {
 
 
 // Whether a debug view gets exposure and the tone curve when it is picked
-// Base color, emissive, metallic, roughness, normal, occlusion and shadow are shown as they are stored,
-// while the diffuse, specular, ambient, reflection and rim terms are light that can go above 1.
+// Base color, emissive, metallic, roughness, normal, occlusion and shadow are plain values,
+// while the diffuse, specular, ambient, reflection and rim terms are light that can go above 1
 static bool debugViewWantsToneMapping(int debugView) {
   return debugView == 0 || debugView >= 8;
 }
@@ -191,6 +193,7 @@ static bool resetArrowButton(const char* id, const char* tip) {
   bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
   ImGui::SetItemTooltip("%s", tip);
 
+  // The arrow is a circle at the middle of the button, radius 0.28 of its size
   ImU32 color = ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
   ImVec2 corner = ImGui::GetItemRectMin();
   ImVec2 center = ImVec2(corner.x + size * 0.5f, corner.y + size * 0.5f);
@@ -232,6 +235,7 @@ static bool differs(float a, float b, float tolerance) {
 
 // Half of the last digit a number box shows, for a format like "%.2f" (0.005)
 static float halfLastDigit(const char* format) {
+  // The digit after the dot, 2 for "%.2f"
   int digits = format[2] - '0';
   return 0.5f * std::pow(10.0f, (float)-digits);
 }
@@ -245,18 +249,21 @@ static bool sliderChanged(float value, float defaultValue, const char* format) {
   return differs(value, defaultValue, halfLastDigit(format));
 }
 
+// Reset arrow for a slider value
 static void resetArrow(const char* label, float* value, float defaultValue, const char* format) {
   if (resetArrow(label, sliderChanged(*value, defaultValue, format))) {
     *value = defaultValue;
   }
 }
 
+// Reset arrow for a menu choice
 static void resetArrow(const char* label, int* value, int defaultValue) {
   if (resetArrow(label, *value != defaultValue)) {
     *value = defaultValue;
   }
 }
 
+// Reset arrow for a tick box
 static void resetArrow(const char* label, bool* value, bool defaultValue) {
   if (resetArrow(label, *value != defaultValue)) {
     *value = defaultValue;
@@ -287,6 +294,7 @@ static bool colorChanged(glm::vec3 value, glm::vec3 defaultValue) {
          colorByte(value.b) != colorByte(defaultValue.b);
 }
 
+// Reset arrow for a color
 static void resetArrow(const char* label, glm::vec3* value, glm::vec3 defaultValue) {
   if (resetArrow(label, colorChanged(*value, defaultValue))) {
     *value = defaultValue;
@@ -322,9 +330,8 @@ static void colorBox(const char* label, glm::vec3* value) {
 
 
 // Button of a preset row, put next to the button before it while it still fits in the panel
-// When it does not fit, it starts a new line, so the rows wrap in a narrow or scaled panel.
-// first is true for the first button of a row, which always starts on its own line.
-// tip can be nullptr when the caller shows its own tooltip.
+// Otherwise it starts a new line; first is true for the first button of a row, which always does
+// tip can be nullptr when the caller shows its own tooltip
 static bool wrappingButton(const char* label, const char* tip, bool first) {
   ImGuiStyle& style = ImGui::GetStyle();
   float width = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.0f;
@@ -345,10 +352,8 @@ static bool wrappingButton(const char* label, const char* tip, bool first) {
 
 
 // Section header with a reset arrow at its right end, shown only while the section has changed
-// Returns whether the section is open, and returns true in resetClicked when the arrow was clicked.
-// The header and the arrow sit in two columns of a small table. ImGui only lets the mouse reach
-// the part of an item inside its own column, so the header and the arrow never share a spot,
-// and a click on the arrow can not fold the section.
+// Returns whether the section is open, and true in resetClicked when the arrow was clicked
+// The two sit in separate columns of a small table, so a click on the arrow can not fold the section
 static bool sectionHeader(const char* name, bool changed, bool* resetClicked) {
   *resetClicked = false;
   bool open = false;
@@ -380,17 +385,16 @@ static float* resetOnRelease = nullptr;
 
 
 // A slider bar, a small number box, the label and a reset arrow on one row
-// Both change the same value, so dragging updates the box and typing moves the bar.
-// A typed value is kept inside the slider range, and a value that is not a real number is ignored.
-// A double-click on the bar or a click on the arrow puts the default value back.
+// Bar and box change the same value; a typed value is clamped to the range, NaN is ignored
+// A double-click on the bar or a click on the arrow puts the default value back
 static void sliderWithBox(const char* label, float* value, float defaultValue, float min, float max,
                           const char* format, const char* tip = nullptr) {
   float gap = ImGui::GetStyle().ItemInnerSpacing.x;
   ImGui::PushID(label);
 
   // The bar has no number inside, the box shows it instead
-  // Typing into the bar itself is turned off because the box is there for typing,
-  // which also leaves the double-click free for the reset.
+  // Typing into the bar is off, the box is for typing; that leaves double-click free for reset
+  // The bar is as wide as the row without the number box and its gap
   ImGui::SetNextItemWidth(ImGui::CalcItemWidth() - numberBoxWidth() - gap);
   ImGui::SliderFloat("##bar", value, min, max, "", ImGuiSliderFlags_NoInput);
   if (tip != nullptr) {
@@ -407,6 +411,7 @@ static void sliderWithBox(const char* label, float* value, float defaultValue, f
     resetOnRelease = nullptr;
   }
 
+  // The number box
   ImGui::SameLine(0.0f, gap);
   ImGui::SetNextItemWidth(numberBoxWidth());
   float oldValue = *value;
@@ -436,10 +441,8 @@ const float EDGE_GAP = 0.05f;
 const float EDGE_MIN = 0.05f;
 const float EDGE_MAX = 0.95f;
 
-// Keep the two three-band edges in order, at least EDGE_GAP apart
-// The edge the user moved stays where it was put and pushes the other one along, so dragging
-// the first edge up pushes the second one up, and moving the second edge below the first one
-// (by dragging or by its reset arrow) pushes the first one down. firstMoved says which one moved.
+// Keep the two three-band edges in order, at least EDGE_GAP apart; firstMoved says which one moved
+// The edge the user moved stays put and pushes the other one along, up or down
 static void keepEdgesApart(Settings& settings, bool firstMoved) {
   float& first = settings.threeBandFirstEdge;
   float& second = settings.threeBandSecondEdge;
@@ -463,6 +466,7 @@ static bool viewChanged(const Settings& s, const Settings& d) {
          s.showGround != d.showGround || s.showAxes != d.showAxes;
 }
 
+// Model section
 static bool modelChanged(const Settings& s, const Settings& d) {
   return s.modelChoice != d.modelChoice || s.sphereMaterialChoice != d.sphereMaterialChoice ||
          s.smoothCutoutEdges != d.smoothCutoutEdges;
@@ -479,12 +483,14 @@ static bool cameraChanged(const Camera& c) {
          sliderChanged(c.flySpeed, d.flySpeed, VALUE_FORMAT);
 }
 
+// Light section
 static bool lightChanged(const Settings& s, const Settings& d) {
   return sliderChanged(s.lightYaw, d.lightYaw, ANGLE_FORMAT) ||
          sliderChanged(s.lightPitch, d.lightPitch, ANGLE_FORMAT) ||
          sliderChanged(s.lightIntensity, d.lightIntensity, VALUE_FORMAT);
 }
 
+// Shadows section
 static bool shadowChanged(const Settings& s, const Settings& d) {
   return s.shadowsOn != d.shadowsOn ||
          sliderChanged(s.shadowSoftness, d.shadowSoftness, VALUE_FORMAT) ||
@@ -500,6 +506,7 @@ static bool toneMappingChanged(const Settings& s, const Settings& d) {
          s.debugViewToneMapping != debugViewWantsToneMapping(s.debugView);
 }
 
+// Environment section
 static bool environmentChanged(const Settings& s, const Settings& d) {
   return s.environmentChoice != d.environmentChoice || s.backgroundChoice != d.backgroundChoice ||
          sliderChanged(s.environmentRotation, d.environmentRotation, ANGLE_FORMAT) ||
@@ -507,12 +514,14 @@ static bool environmentChanged(const Settings& s, const Settings& d) {
          s.environmentMethod != d.environmentMethod;
 }
 
+// Material section
 static bool materialChanged(const Settings& s, const Settings& d) {
   return colorChanged(s.baseColor, d.baseColor) ||
          sliderChanged(s.metallic, d.metallic, VALUE_FORMAT) ||
          sliderChanged(s.roughness, d.roughness, VALUE_FORMAT);
 }
 
+// NPR shading section
 static bool nprChanged(const Settings& s, const Settings& d) {
   return s.rampChoice != d.rampChoice ||
          sliderChanged(s.twoBandEdge, d.twoBandEdge, VALUE_FORMAT) ||
@@ -547,12 +556,14 @@ static bool nprChanged(const Settings& s, const Settings& d) {
          sliderChanged(s.outlineWidth, d.outlineWidth, VALUE_FORMAT);
 }
 
+// Blend section, without the per-material blend values
 static bool blendChanged(const Settings& s, const Settings& d) {
   for (int i = 0; i < WEIGHT_COUNT; i++) {
     if (sliderChanged(s.weights[i], d.weights[i], VALUE_FORMAT)) {
       return true;
     }
   }
+  // Natural blend tick and softness of each term
   for (int i = 0; i < WEIGHT_COUNT; i++) {
     if (s.naturalBlend[i] != d.naturalBlend[i] ||
         sliderChanged(s.naturalSoftness[i], d.naturalSoftness[i], VALUE_FORMAT)) {
@@ -575,18 +586,21 @@ static void resetView(Settings& s, const Settings& d) {
   s.showAxes = d.showAxes;
 }
 
+// Model section
 static void resetModel(Settings& s, const Settings& d) {
   s.modelChoice = d.modelChoice;
   s.sphereMaterialChoice = d.sphereMaterialChoice;
   s.smoothCutoutEdges = d.smoothCutoutEdges;
 }
 
+// Light section
 static void resetLight(Settings& s, const Settings& d) {
   s.lightYaw = d.lightYaw;
   s.lightPitch = d.lightPitch;
   s.lightIntensity = d.lightIntensity;
 }
 
+// Shadows section
 static void resetShadow(Settings& s, const Settings& d) {
   s.shadowsOn = d.shadowsOn;
   s.shadowSoftness = d.shadowSoftness;
@@ -594,6 +608,7 @@ static void resetShadow(Settings& s, const Settings& d) {
   s.shadowMapSizeChoice = d.shadowMapSizeChoice;
 }
 
+// Tone mapping section
 static void resetToneMapping(Settings& s, const Settings& d) {
   s.exposure = d.exposure;
   s.toneCurve = d.toneCurve;
@@ -601,6 +616,7 @@ static void resetToneMapping(Settings& s, const Settings& d) {
   s.debugViewToneMapping = debugViewWantsToneMapping(s.debugView);
 }
 
+// Environment section
 static void resetEnvironment(Settings& s, const Settings& d) {
   s.environmentChoice = d.environmentChoice;
   s.backgroundChoice = d.backgroundChoice;
@@ -609,12 +625,14 @@ static void resetEnvironment(Settings& s, const Settings& d) {
   s.environmentMethod = d.environmentMethod;
 }
 
+// Material section
 static void resetMaterial(Settings& s, const Settings& d) {
   s.baseColor = d.baseColor;
   s.metallic = d.metallic;
   s.roughness = d.roughness;
 }
 
+// NPR shading section
 static void resetNpr(Settings& s, const Settings& d) {
   s.rampChoice = d.rampChoice;
   s.twoBandEdge = d.twoBandEdge;
@@ -654,6 +672,7 @@ static void resetNpr(Settings& s, const Settings& d) {
   s.outlineWidth = d.outlineWidth;
 }
 
+// Blend section, model-wide values
 static void resetBlend(Settings& s, const Settings& d) {
   for (int i = 0; i < WEIGHT_COUNT; i++) {
     s.weights[i] = d.weights[i];
@@ -688,10 +707,8 @@ void setupUi(GLFWwindow* window, float monitorScale) {
   ImGui_ImplGlfw_InitForOpenGL(window, true);
   ImGui_ImplOpenGL3_Init("#version 410 core");
 
-  // The panel font: ImGui's own font, which ImGui would otherwise add by itself on the first frame,
-  // and the first system font with Chinese and Japanese letters merged into it. Merging fills in
-  // only the letters ImGui's font does not have, so the Latin text looks the same as before.
-  // ImGui draws each letter the first time it is shown, so only the letters in use cost anything.
+  // The panel font: ImGui's own font plus the first system font with Chinese and Japanese letters
+  // Merging fills in only the letters ImGui's font does not have, so Latin text looks the same
   ImGuiIO& io = ImGui::GetIO();
   io.Fonts->AddFontDefault();
   for (const char* path : CJK_FONT_FILES) {
@@ -724,6 +741,7 @@ void loadSavedPresetList(const std::string& path) {
 
 // Read the ready-made and the saved setups at start; a note says when lines were skipped
 void loadSetupLists(const std::string& readyMadePath, const std::string& savedPath) {
+  // Read both files; the saved one may be too large to read whole
   std::string readyMadeMessage;
   std::string savedMessage;
   bool readyMadeTooLarge = false;
@@ -733,6 +751,7 @@ void loadSetupLists(const std::string& readyMadePath, const std::string& savedPa
   if (savedSetupsTooLarge) {
     savedMessage += "\nSave setup and Delete are off, so the rest of the file is not lost";
   }
+  // One note from both files, one message per line
   setupsFileNote = readyMadeMessage;
   if (!readyMadeMessage.empty() && !savedMessage.empty()) {
     setupsFileNote += "\n";
@@ -762,6 +781,7 @@ static void saveCurrentPreset(const Settings& settings, char* nameBox, const Mat
       newPreset.values.weights[w] = material->weights[w];
     }
   }
+  // Replace the preset with this name, or add a new one
   std::vector<SavedPreset> newList = savedPresets;
   bool replaced = false;
   for (SavedPreset& preset : newList) {
@@ -773,6 +793,7 @@ static void saveCurrentPreset(const Settings& settings, char* nameBox, const Mat
   if (!replaced) {
     newList.push_back(newPreset);
   }
+  // Write the file
   if (!writeSavedPresets(savedPresetsPath, newList)) {
     savedPresetsMessage = "Could not write " + savedPresetsPath;
     return;
@@ -785,13 +806,8 @@ static void saveCurrentPreset(const Settings& settings, char* nameBox, const Mat
 
 
 // A collapsible part inside a section, such as Presets or Materials in the Blend section
-// It starts closed (or open with startOpen) and keeps its open state while the program runs.
-// Its heading is a box across the panel like the section headers, but a little darker and about
-// as low as a line of text, so the two kinds of heading are easy to tell apart. This function
-// does not indent the contents, so the sliders of a top-level part keep the full panel width;
-// where a part sits inside another one, or should look nested, the caller indents it with
-// ImGui::Indent. The label may end in "###id" to keep the same ID (and open state) when the
-// shown text changes.
+// It starts closed (or open with startOpen); its heading is a darker, lower bar than a section's
+// The contents are not indented; a label ending in "###id" keeps the same ID when the text changes
 static bool subPart(const char* label, bool startOpen = false) {
   ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_NoTreePushOnOpen;
   if (startOpen) {
@@ -845,10 +861,8 @@ static const char* const NATURAL_TICK_TIPS[WEIGHT_COUNT] = {
 const float SOFTNESS_TEXT_SIZE = 0.8f;
 
 // One blend slider row of the Blend section, for the term with number i
-// While the Natural blend ticks are shown, the term's tick sits before the bar, in the room the
-// caller left for it (tickRoom), and a ticked term shows its own Softness slider under the row.
-// The Softness row has smaller text and a thinner bar, so it reads as part of the row above, and
-// a small gap follows it. Its bar and number box start where the blend row's do.
+// With the Natural blend ticks shown, the tick sits before the bar, in the room the caller left
+// (tickRoom), and a ticked term gets its own Softness slider under the row, in smaller text
 static void blendRow(const char* label, int i, Settings& settings, const Settings& defaults,
                      const char* tip, float tickRoom) {
   ImGui::PushID(label);
@@ -883,14 +897,9 @@ static void blendRow(const char* label, int i, Settings& settings, const Setting
 }
 
 
-// The saved presets: one button each, a Delete item on right-click, and a name box with a Save
-// current button
-// With material set to nullptr this is the model-wide list: a button sets the NPR shading, the
-// seven blend sliders and the Tone mapping slider, and Save current saves the current settings.
-// With a material it is the same list for that material: a button sets only the material's first
-// six blend sliders (and ticks Own blend; like the mixes it leaves Outline as it is), and Save
-// current saves the material's seven sliders with the
-// current model-wide NPR shading and Tone mapping, so the file stays the same kind of file.
+// The saved presets: one button each, Delete on right-click, and a name box with Save current
+// With material nullptr a button sets the NPR shading, the seven blend sliders and Tone mapping
+// With a material, a button sets its first six sliders and ticks Own blend; Save current keeps seven
 static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
   ImGui::PushID(material == nullptr ? "Model presets" : "Material presets");
   char* nameBox = (material == nullptr) ? newPresetName : newMaterialPresetName;
@@ -903,6 +912,7 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
   if (!savedPresets.empty()) {
     ImGui::TextDisabled("Saved");
   }
+  // One button for each saved preset
   int deleteIndex = -1;
   for (int i = 0; i < (int)savedPresets.size(); i++) {
     ImGui::PushID("Saved");
@@ -929,6 +939,7 @@ static void savedPresetsPart(Settings& settings, MaterialBlend* material) {
     ImGui::PopID();
     ImGui::PopID();
   }
+  // Delete the preset that was right-clicked
   if (deleteIndex != -1) {
     // As with saving, the list only changes when the file was written
     std::vector<SavedPreset> newList = savedPresets;
@@ -983,6 +994,7 @@ static void saveSetup(const Settings& settings, const Camera& camera, const std:
   // As with the saved presets, the new list is only kept when the file was written
   int leftOut = 0;
   ModelSetup newSetup = makeSetup(name, modelName, settings, camera, materialNames, leftOut);
+  // Replace the setup with this name for this model, or add a new one
   std::vector<ModelSetup> newList = savedSetups;
   bool replaced = false;
   for (ModelSetup& setup : newList) {
@@ -1000,12 +1012,14 @@ static void saveSetup(const Settings& settings, const Camera& camera, const std:
     }
     newList.push_back(newSetup);
   }
+  // Write the file
   if (!writeSetups(savedSetupsPath, newList)) {
     setupsMessage = "Could not write " + savedSetupsPath;
     return;
   }
   savedSetups = newList;
   setupsMessage = "";
+  // Some material names cannot be saved
   if (leftOut > 0) {
     setupsMessage = "Saved without " + std::to_string(leftOut) +
                     " material(s) whose name has a tab, a line break or over 255 bytes";
@@ -1022,6 +1036,7 @@ static const ModelSetup* setupButtons(const std::vector<ModelSetup>& setups, con
   bool first = true;
   ImGui::PushID(caption);
   for (int i = 0; i < (int)setups.size(); i++) {
+    // Only the setups of the shown model get a button
     if (setups[i].model != modelName) {
       continue;
     }
@@ -1035,6 +1050,7 @@ static const ModelSetup* setupButtons(const std::vector<ModelSetup>& setups, con
     }
     ImGui::SetItemTooltip("%s setup for %s\nSets the look, light, sky, camera and material values%s",
                           caption, modelName.c_str(), canDelete ? "\nRight-click to delete" : "");
+    // Right-click menu
     if (canDelete && ImGui::BeginPopupContextItem("##setupMenu")) {
       if (ImGui::MenuItem("Delete")) {
         *deleteIndex = i;
@@ -1049,13 +1065,13 @@ static const ModelSetup* setupButtons(const std::vector<ModelSetup>& setups, con
 }
 
 
-// The Setups part of the Model section: the ready-made and the saved setups of the shown model,
-// a Delete item on right-click of a saved one, and a name box with a Save setup button
-// modelName is the shown model's name in the model menu and materialNames its materials (none
-// for the sphere and the sphere grid).
+// The Setups part of the Model section: the ready-made and saved setups of the shown model,
+// and a name box with a Save setup button
+// modelName is the model's name in the model menu, materialNames its materials (none for spheres)
 static void setupsPart(Settings& settings, Camera& camera, const std::string& modelName,
                        const std::vector<std::string>& materialNames) {
   ImGui::PushID("Setups");
+  // The clicked setup button, if any, and the saved setup to delete
   int deleteIndex = -1;
   const ModelSetup* clicked = setupButtons(readyMadeSetups, "Ready-made", modelName, false, nullptr);
   const ModelSetup* savedClicked = setupButtons(savedSetups, "Saved", modelName,
@@ -1069,9 +1085,11 @@ static void setupsPart(Settings& settings, Camera& camera, const std::string& mo
     // A hand-edited file may have the three-band edges too close together
     keepEdgesApart(settings, false);
   }
+  // Note when the setup names materials this model does not have
   if (setupMaterialsNotFound > 0) {
     ImGui::TextWrapped("%d material(s) of this setup were not found", setupMaterialsNotFound);
   }
+  // Delete the setup that was right-clicked
   if (deleteIndex != -1) {
     // As with saving, the list only changes when the file was written
     std::vector<ModelSetup> newList = savedSetups;
@@ -1102,6 +1120,7 @@ static void setupsPart(Settings& settings, Camera& camera, const std::string& mo
   }
   ImGui::SetItemTooltip("Save the look, light, sky, camera and material values\n"
                         "as a setup for this model under this name");
+  // Notes about the files and about the last save or delete
   if (!setupsFileNote.empty()) {
     ImGui::TextWrapped("%s", setupsFileNote.c_str());
   }
@@ -1113,8 +1132,8 @@ static void setupsPart(Settings& settings, Camera& camera, const std::string& mo
 
 
 // The Toon style row at the top of the NPR shading section, right above the settings it sets
-// A toon style sets the whole NPR shading section and nothing else, so it goes with any mix of
-// the Blend section. See presets.cpp for their values.
+// A toon style sets the ramp, shadow, highlight, ambient and rim settings, not reflections or
+// outline, and nothing else, so it goes with any mix of the Blend section
 static void toonStyleRow(Settings& settings) {
   ImGui::TextDisabled("Toon style");
   for (int i = 0; i < TOON_STYLE_PRESET_COUNT; i++) {
@@ -1129,9 +1148,8 @@ static void toonStyleRow(Settings& settings) {
 
 
 // Tooltip of a Style button, shown while the mouse rests on the button drawn last
-// The text is long, so it is wrapped and placed here. Where it does not fit next to the mouse
-// (in a small window), ImGui would cut it at the window edge rather than cover the mouse. Here
-// it goes below the mouse, else above it, else as low as it fits, and moves left until it fits.
+// Wrapped and placed by hand so it is not cut at the edge of a small window: below the mouse,
+// else above it, else as low as it fits, and moved left until it fits
 static void styleTooltip(const StylePreset& style) {
   if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
     return;
@@ -1173,9 +1191,8 @@ static void styleTooltip(const StylePreset& style) {
 
 
 // The Style button clicked in the frame before, or -1
-// ImGui only reports a click while drawing that button, after the buttons before it are already
-// drawn. So the click is applied at the start of the next frame, and the picture and the lit
-// button change in the same frame.
+// ImGui reports a click only while drawing that button, after the buttons before it are drawn,
+// so the click is applied at the start of the next frame
 static int clickedStyle = -1;
 
 
@@ -1198,6 +1215,7 @@ static void stylePart(Settings& settings) {
   int lit = matchingStyle(settings);
   for (int i = 0; i < STYLE_PRESET_COUNT; i++) {
     const StylePreset& style = STYLE_PRESETS[i];
+    // The button of the matching style is blue
     if (i == lit) {
       // Blue (37, 125, 224), a little lighter under the mouse
       ImVec4 blue = ImVec4(37.0f / 255.0f, 125.0f / 255.0f, 224.0f / 255.0f, 1.0f);
@@ -1222,7 +1240,6 @@ static void stylePart(Settings& settings) {
 // The Presets part of the Blend section: the mixes and the saved presets
 // A mix sets the blend sliders and goes with any toon style (at the top of the NPR shading
 // section). A saved preset holds the blend sliders, the NPR shading and Tone mapping together.
-// See presets.cpp for the mix values.
 static void presetsPart(Settings& settings) {
   if (!subPart("Presets###blendPresets")) {
     return;
@@ -1257,10 +1274,11 @@ static void startFlash(const std::string& modelFile, int material) {
   flashMaterial = material;
 }
 
-// When another model is shown, the filter text and the flash of the old model are cleared,
-// so the new model always shows its whole list and never flashes by itself
+// File name of the model shown in the last frame
 static std::string lastShownModelFile;
 
+// When another model is shown, the filter text and the flash of the old model are cleared,
+// so the new model always shows its whole list and never flashes by itself
 static void clearMaterialsOnModelSwitch(const Settings& settings) {
   if (settings.shownModelFile != lastShownModelFile) {
     lastShownModelFile = settings.shownModelFile;
@@ -1355,10 +1373,8 @@ static void updateFlash(Settings& settings, int picked) {
 }
 
 // The text of one row of the Materials list: its number as imported and its name
-// Names are kept as they are (UTF-8), so Chinese and Japanese names show in the system font
-// found at start. Without such a font, every non-Latin character shows as a "?"; the number then
-// keeps such rows apart, and the flash shows which part a row is. Line breaks and other control
-// characters always become a "?", so every row stays one line high.
+// Names are kept as UTF-8; without a system font for them, a non-Latin character shows as "?"
+// Control characters always become "?", so every row stays one line high
 static std::string materialLabel(int index, const std::string& name) {
   std::string label = std::to_string(index) + "  ";
   if (name.empty()) {
@@ -1394,9 +1410,8 @@ static bool matchesFilter(const std::string& label, const char* filter) {
 }
 
 // The Materials part of the Blend section, for a model file with materials
-// A list with a tick for each material that has its own blend values, a filter box and a Reset all
-// button, then the sliders of the material picked in the list.
-// Materials no part uses are left out of the list. Returns false while the part is closed.
+// A list with ticks for materials with own blend values, a filter box and Reset all, then the sliders
+// of the picked material; unused materials are left out. Returns false while the part is closed
 static bool materialsPart(Settings& settings, const Model& model) {
   // One ID for every model, so the part stays open or closed when the model changes
   if (!subPart("Materials###materials")) {
@@ -1440,6 +1455,7 @@ static bool materialsPart(Settings& settings, const Model& model) {
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(style.FramePadding.x, 0.0f));
     // The list has the same dark background as a tick box, so the boxes get the button gray
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::GetStyleColorVec4(ImGuiCol_Button));
+    // One row for each material a part uses
     for (int i = 0; i < count; i++) {
       if (!model.materialUsed[i]) {
         continue;
@@ -1511,6 +1527,7 @@ static bool materialsPart(Settings& settings, const Model& model) {
                              sliderChanged(blend.outlineWidthFactor, 1.0f, VALUE_FORMAT))) {
       differsFromModel = true;
     }
+    // Reset sits left of Flash selected, which ends at the right edge of the row
     ImGui::SameLine(rowEnd - flashWidth - style.ItemSpacing.x - pickedResetWidth);
     ImGui::BeginDisabled(!differsFromModel);
     if (ImGui::Button("Reset##picked")) {
@@ -1581,9 +1598,8 @@ static bool materialsPart(Settings& settings, const Model& model) {
     return true;
   }
 
-  // Its own Presets part: the four mixes and the saved presets, for this material's first six
-  // sliders (they leave Outline as it is)
-  // only (Tone mapping and the NPR shading stay model-wide)
+  // Its own Presets part: the mixes and the saved presets, for this material's first six sliders
+  // (Outline, Tone mapping and the NPR shading stay model-wide)
   // It is a part inside the Materials part, so it is one step indented
   ImGui::Indent();
   if (subPart("Presets###materialPresets")) {
@@ -1635,9 +1651,11 @@ static bool materialsPart(Settings& settings, const Model& model) {
 // Build the control panel for this frame
 void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>& modelNames,
              const std::string& modelMessage, const Model* fileModel) {
+  // Start a new ImGui frame
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplGlfw_NewFrame();
   ImGui::NewFrame();
+  // Model switch clean-up and last frame's Style click
   clearMaterialsOnModelSwitch(settings);
   applyClickedStyle(settings);
   // The note about a setup's missing materials is only for the model it was clicked on
@@ -1673,6 +1691,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     const char* resetAllText = "Reset all";
     float buttonWidth = ImGui::CalcTextSize(resetAllText).x +
                         ImGui::GetStyle().FramePadding.x * 2.0f;
+    // The button sits at the right edge
     ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttonWidth);
     if (ImGui::Button(resetAllText)) {
       resetView(settings, defaults);
@@ -1697,6 +1716,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
   // Sliders stretch across the panel and leave room for their labels
   ImGui::PushItemWidth(-110.0f * uiScale);
 
+  // View section: view mode, debug view, grid, ground and axes
   // PBR (the physical look) is always on the left and NPR (the stylized look) on the right
   bool open = sectionHeader("View", viewChanged(settings, defaults), &reset);
   if (reset) {
@@ -1746,12 +1766,9 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     stylePart(settings);
     presetsPart(settings);
 
-    // Natural blend, one tick per blend slider: the button shows or hides the ticks, and its
-    // label says how many are on. With a slider's tick on, its toon edges go from soft to sharp
-    // as the slider moves toward NPR (the two versions are still mixed); the rim's reach grows
-    // and the reflections morph. The arrow points down while the ticks are shown.
-    // The button and All sit above the blend rows, so the Softness rows that appear under ticked
-    // rows never move them.
+    // Natural blend: a tick per blend slider that turns its toon edges soft to sharp as the slider
+    // moves toward NPR; the button shows or hides the ticks and counts how many are on
+    // The button and All sit above the blend rows, so the Softness rows never move them
     int naturalOn = 0;
     for (int i = 0; i < WEIGHT_COUNT; i++) {
       if (settings.naturalBlend[i]) {
@@ -1786,11 +1803,9 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
       ImGui::SetItemTooltip("Tick or untick Natural blend for all seven blend sliders");
     }
 
-    // Every row is sized for the longest label, so all bars line up and the reset arrows of
-    // Reflections and Tone mapping still fit while the panel has a scroll bar.
-    // While the Natural blend ticks are shown, every row (Tone mapping too) starts one tick further
-    // right and ends at the same place, so the ticks sit before the bars and the bars still line up.
-    // (ImGui::Indent with 0 would use the default indent, so it is only called when needed.)
+    // Rows are sized for the longest label, so all bars line up, and with the ticks shown every row
+    // starts one tick further right and ends in the same place
+    // (ImGui::Indent with 0 would use the default indent, so it is only called when needed)
     float tickRoom = 0.0f;
     if (naturalTicksShown) {
       tickRoom = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -1809,7 +1824,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     ImGui::SameLine(barRight - ImGui::CalcTextSize("NPR").x);
     ImGui::TextDisabled("NPR");
 
-    // The same tooltip on every blend slider
+    // The seven blend rows, with the same tooltip on most
     const char* blendTip = "0 = PBR, 1 = NPR";
     // Greyed out while shadows are off, as it changes nothing then (its tick and Softness too)
     ImGui::BeginDisabled(!settings.shadowsOn);
@@ -1866,7 +1881,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
                             "(also shown in the Normal debug view)");
       resetArrow("Realistic normal maps", &settings.realisticNormalMaps, defaults.realisticNormalMaps);
       ImGui::Checkbox("Toon normal maps", &settings.toonNormalMaps);
-      ImGui::SetItemTooltip("Use the model's normal maps in the toon bands, highlight and banded sky ambient");
+      ImGui::SetItemTooltip("Use the model's normal maps in the toon bands, highlight and sky ambient");
       resetArrow("Toon normal maps", &settings.toonNormalMaps, defaults.toonNormalMaps);
       // Its label is longer than "Tone mapping", so its bar is a little shorter to leave room
       ImGui::PushItemWidth(widthForLongLabel("Normal strength"));
@@ -1968,6 +1983,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     }
   }
 
+  // Light section: the direction of the light as two angles, and its intensity
   open = sectionHeader("Light", lightChanged(settings, defaults), &reset);
   if (reset) {
     resetLight(settings, defaults);
@@ -2074,6 +2090,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     ImGui::EndDisabled();
   }
 
+  // Material section: base color, metallic and roughness
   open = sectionHeader("Material", materialChanged(settings, defaults), &reset);
   if (reset) {
     resetMaterial(settings, defaults);
@@ -2097,7 +2114,7 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     // sliderWithBox sizes its bar from the item width, so the narrower width is pushed around it
     ImGui::PushItemWidth(widthForLongLabel("Metallic (PBR)"));
     sliderWithBox("Metallic (PBR)", &settings.metallic, defaults.metallic, 0.0f, 1.0f, VALUE_FORMAT,
-                  "Metal or not. The NPR side uses it only to tint the toon highlight");
+                  "Metal or not. The NPR side uses it to tint the toon highlight and for toon reflections");
     ImGui::PopItemWidth();
     sliderWithBox("Roughness", &settings.roughness, defaults.roughness, 0.0f, 1.0f, VALUE_FORMAT);
     ImGui::EndDisabled();
@@ -2116,9 +2133,8 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     toonStyleRow(settings);
 
     // The ramp splits the toon diffuse into flat bands
-    // A part that starts open. The Ramp menu stays outside the fold, so it can be switched quickly;
-    // the band settings sit in three smaller parts inside it, one step indented, which start closed.
-    // Each ramp keeps its own values, so only the sliders of the picked one are shown.
+    // Starts open, with the Ramp menu outside the fold and the band settings in three closed parts
+    // Each ramp keeps its own values, so only the sliders of the picked one are shown
     bool rampOpen = subPart("Ramp###ramp", true);
     ImGui::Combo("Ramp", &settings.rampChoice, "Two bands\0Three bands\0");
     resetArrow("Ramp", &settings.rampChoice, defaults.rampChoice);
@@ -2253,9 +2269,8 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     }
 
     // Toon reflections: metals reflect the sky, as flat steps or as it is
-    // A part that starts open but can fold. The Look menu stays outside the fold, so the
-    // reflections can be turned on quickly; the finer settings below it fold away. The menu
-    // order matches TOON_REFLECTIONS_OFF and the others.
+    // Starts open but can fold; the Look menu stays outside it so reflections can be turned on quickly
+    // The menu order matches TOON_REFLECTIONS_OFF and the others
     bool reflectionsOpen = subPart("Reflections###toonReflections", true);
     ImGui::PushID("Reflections");
     // Without the prefiltered map (its shader did not load) the reflections stay off, so all
@@ -2362,10 +2377,8 @@ void buildUi(Settings& settings, Camera& camera, const std::vector<std::string>&
     ImGui::PopID();
 
     // The toon ambient is the soft fill light of the stylized side
-    // A part that starts open, with the Source menu outside the fold.
-    // The order matches TOON_AMBIENT_FLAT, TOON_AMBIENT_SKY, TOON_AMBIENT_SKY_BANDED and
-    // TOON_AMBIENT_OFF (Off came last, so older saved numbers keep their meaning).
-    // A short label, so its reset arrow still fits in the panel
+    // Starts open, with the Source menu outside the fold; the order matches TOON_AMBIENT_FLAT, _SKY,
+    // _SKY_BANDED and _OFF (Off came last, so older saved numbers keep their meaning)
     bool ambientOpen = subPart("Ambient###toonAmbient", true);
     ImGui::Combo("Source", &settings.toonAmbient, "Flat\0From sky\0From sky, banded\0Off\0");
     ImGui::SetItemTooltip("Flat: the ambient color below, the same everywhere.\n"
@@ -2423,9 +2436,8 @@ bool uiWantsKeyboard() {
 
 
 // Tell the fly keys whether the panel uses the keyboard
-// ImGui sets WantCaptureKeyboard while a control is in use, but only from the next frame on.
-// IsAnyItemActive also covers the frame a slider or number box was just clicked, because
-// this is asked after the panel is built.
+// WantCaptureKeyboard is one frame late; IsAnyItemActive also covers a slider just clicked,
+// because this is asked after the panel is built
 bool uiHasKeyboard() {
   return ImGui::GetIO().WantCaptureKeyboard || ImGui::IsAnyItemActive();
 }

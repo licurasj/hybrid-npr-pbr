@@ -7,13 +7,13 @@
 #include <vector>
 
 // Build a shader program from a vertex shader file and a list of fragment shader files
-// The fragment files are joined in order after a version line.
-// Prints the error and returns 0 if a file is missing or does not compile or link.
+// The fragment files are joined in order after a version line
+// Prints the error and returns 0 if a file is missing or does not compile or link
 GLuint loadShaderProgram(const std::string& folder, const std::string& vertexFile,
                          const std::vector<std::string>& fragmentFiles);
 
 // Build a shader program from one vertex shader file and one fragment shader file
-// Each file has its own version line. Returns 0 on an error like the function above.
+// Each file has its own version line. Returns 0 on an error like the function above
 GLuint loadShaderPair(const std::string& folder, const std::string& vertexFile,
                       const std::string& fragmentFile);
 

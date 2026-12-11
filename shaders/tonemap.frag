@@ -1,12 +1,9 @@
 #version 410 core
 
 // Last pass: turns the HDR picture into colors for the screen
-// Scene pixels get exposure, a tone curve and the linear to sRGB step.
-// Background, grid and axes only get the sRGB step, so they look the same whatever the settings.
-// The alpha channel says which is which: the model writes 1 and everything else 0.
-// Each pixel of the HDR picture has several samples. On the edge of the model some belong to
-// the model and some to what is behind it, so every sample gets its own treatment first and
-// the results are averaged at the end.
+// Alpha 1 (model and sky): exposure, a tone curve and the linear to sRGB step
+// Alpha 0 (plain background, grid, axes, outline): only the sRGB step
+// Every sample of a pixel is treated on its own, then the results are averaged
 
 out vec4 fragColor;
 
@@ -34,10 +31,10 @@ uniform int uSceneToSrgb;
 // Squeeze a color that can go above 1 into 0 to 1
 vec3 applyToneCurve(vec3 c) {
   if (uToneCurve == 1) {
-    // Reinhard: bright values get closer to 1 but never reach it
+    // Reinhard: c / (1 + c)
     return c / (1.0 + c);
   } else if (uToneCurve == 2) {
-    // ACES fit by Krzysztof Narkowicz, a curve that looks like film
+    // ACES fit: c (2.51 c + 0.03) / (c (2.43 c + 0.59) + 0.14)
     vec3 curve = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
     return clamp(curve, 0.0, 1.0);
   }
@@ -46,7 +43,7 @@ vec3 applyToneCurve(vec3 c) {
 }
 
 
-// Linear to sRGB for each channel, the formula of the sRGB standard
+// Linear to sRGB: 12.92 c up to 0.0031308, above it 1.055 c^(1/2.4) - 0.055
 // The input must be between 0 and 1.
 vec3 linearToSrgb(vec3 c) {
   vec3 low = 12.92 * c;

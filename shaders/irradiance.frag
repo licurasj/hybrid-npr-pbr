@@ -1,9 +1,6 @@
 // Irradiance map: the light a matte (Lambert) surface facing each direction receives
 // The program puts the version line and sampling.glsl in front of this file.
-// For every pixel the environment is averaged over the half of all directions in front of the
-// normal, weighted by cos(theta), the Lambert law. The samples are picked with that same weight
-// (cosine importance sampling), so their plain average is the result. As in the Khronos glTF
-// Sample Renderer, the value stored is irradiance / pi, so base color times it is the diffuse.
+// The environment in front of the normal, averaged with weight cos(theta); stored is irradiance / pi
 
 
 out vec4 fragColor;
@@ -25,7 +22,7 @@ void main() {
     float sinTheta = sqrt(u.y);
     vec3 L = aroundNormal(vec3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta), N);
 
-    // cos(theta) can be exactly 0 at u.y = 1, then the pdf is 0 and the level is the blurriest
+    // The pdf is kept above 0, because the mip level formula divides by it
     float pdf = max(cosTheta / PI, 1e-6);
     sum += textureLod(uSource, L, sourceLevel(pdf, uSampleCount, uSourceSize)).rgb;
   }

@@ -9,9 +9,8 @@
 
 
 // The three kinds of view
-// PBR is the physical side and uses only the physical terms,
-// NPR is the stylized side and uses only the stylized terms
-// and Hybrid uses the blend slider values.
+// PBR uses only the physical terms, NPR only the stylized terms,
+// and Hybrid uses the blend slider values
 const int VIEW_REALISTIC = 0;
 const int VIEW_HYBRID = 1;
 const int VIEW_TOON = 2;
@@ -68,10 +67,8 @@ static void setMethodUniforms(GLuint program, const EnvironmentMap& environment,
 
 
 // Uniforms of the toon ambient and the toon reflections, only the hybrid program has them
-// Natural blend and its Softness go here too, one of each for every blend slider.
-// From sky reads the irradiance map, From sky, banded the sky's 9 fill light numbers. When the
-// map is missing because its shader did not load, the flat color is used for both, to keep it
-// simple. Off needs no map, so it stays Off.
+// Natural blend and its Softness go here too, one of each for every blend slider
+// Without the irradiance map (its shader did not load) the sky ambient falls back to flat
 static void setToonEnvironmentUniforms(GLuint program, const EnvironmentMap& environment,
                                        GLuint brdfLookupTable, const Settings& settings) {
   int toonAmbient = settings.toonAmbient;
@@ -94,7 +91,7 @@ static void setToonEnvironmentUniforms(GLuint program, const EnvironmentMap& env
   bool reflectionEdges = settings.reflectionEdges && brdfLookupTable != 0;
   setUniform(program, "uReflectionEdges", reflectionEdges ? 1 : 0);
   // The seven ticks go in as one array of 0 and 1, the seven Softness values as one array of floats
-  // (the outline's are only used by the outline pass, which reads them from settings)
+  // The outline's Softness is not used; the outline pass reads only its Natural blend tick
   int naturalBlend[WEIGHT_COUNT];
   for (int i = 0; i < WEIGHT_COUNT; i++) {
     naturalBlend[i] = settings.naturalBlend[i] ? 1 : 0;
@@ -113,6 +110,7 @@ static void setSharedUniforms(GLuint program, const Model& model, const Camera& 
   // The light direction points from the surface toward the light
   setUniform(program, "uLightDir", directionFromAngles(settings.lightYaw, settings.lightPitch));
   setUniform(program, "uLightRadiance", glm::vec3(settings.lightIntensity));
+  // Toon highlight and toon shadow edge
   setUniform(program, "uHighlightThreshold", settings.highlightThreshold);
   setUniform(program, "uHighlightStrength", settings.highlightStrength);
   setUniform(program, "uHighlightFollowsRamp", settings.highlightFollowsRamp ? 1 : 0);
@@ -134,6 +132,7 @@ static void setSharedUniforms(GLuint program, const Model& model, const Camera& 
     setUniform(program, "uBandCount", 2);
     setUniform(program, "uFirstEdge", settings.twoBandEdge);
     setUniform(program, "uSecondEdge", 1.0f);
+    // Brightness of the dark and lit band (the third number is not used)
     setUniform(program, "uBandBrightness", glm::vec3(settings.twoBandDark, settings.twoBandLit, 1.0f));
     setUniform(program, "uDarkBandColor", srgbToLinear(settings.twoBandDarkColor));
     setUniform(program, "uMiddleBandColor", glm::vec3(1.0f));
@@ -142,6 +141,7 @@ static void setSharedUniforms(GLuint program, const Model& model, const Camera& 
     setUniform(program, "uBandCount", 3);
     setUniform(program, "uFirstEdge", settings.threeBandFirstEdge);
     setUniform(program, "uSecondEdge", settings.threeBandSecondEdge);
+    // Brightness of the dark, middle and lit band
     setUniform(program, "uBandBrightness",
                glm::vec3(settings.threeBandDark, settings.threeBandMiddle, settings.threeBandLit));
     setUniform(program, "uDarkBandColor", srgbToLinear(settings.threeBandDarkColor));
@@ -220,16 +220,12 @@ static void modelBall(const Model& model, glm::vec3& center, float& radius) {
 
 
 // Half the side of the light's box compared with the ball's radius, a little bigger
-// The room keeps points right on the ball from being cut off by rounding, and keeps the outer
-// reads of the soft edge inside the map.
+// Keeps points on the ball from being cut off by rounding and the soft edge's reads inside the map
 const float LIGHT_BOX_ROOM = 1.05f;
 
 // Matrix from world space into the light's box, used to draw and to read the shadow map
-// The light is far away, so its rays are parallel and the box is an orthographic projection
-// (no perspective) looking along the light. The box is a cube around the model's ball: its near
-// side is where the ball starts and its far side where the ball ends, as seen from the light.
-// The ground is not inside it since it casts no shadow; shadowVisibility in common.glsl handles
-// points beyond the far side.
+// The light is far away, so its rays are parallel: the box is an orthographic projection
+// (no perspective) looking along the light, a cube around the model's ball
 glm::mat4 lightMatrix(const Model& model, const Settings& settings) {
   glm::vec3 center;
   float radius;
@@ -240,22 +236,19 @@ glm::mat4 lightMatrix(const Model& model, const Settings& settings) {
   glm::vec3 toLight = directionFromAngles(settings.lightYaw, settings.lightPitch);
   glm::vec3 eye = center + toLight * half;
 
-  // lookAt needs an up direction that is not along the view direction. The direction the light
-  // would move to if its pitch went up by 90 degrees is always at a right angle to it, also for a
-  // light from straight above, and it turns smoothly as the light moves, so the map never jumps.
-  // Away from straight above it gives the same box as the Y axis would, since lookAt only keeps
-  // the part of up that is at a right angle to the light.
+  // lookAt needs an up direction that is not along the view direction
+  // The light's direction with pitch plus 90 degrees is always at a right angle to it,
+  // also for a light from straight above, and it turns smoothly, so the map never jumps
   glm::vec3 up = directionFromAngles(settings.lightYaw, settings.lightPitch + 90.0f);
   glm::mat4 view = glm::lookAt(eye, center, up);
+  // Light's box: ortho projection, near and far side just outside the ball
   glm::mat4 projection = glm::ortho(-half, half, -half, half, 0.0f, 2.0f * half);
   return projection * view;
 }
 
 
 // How far a point is moved along its normal before the shadow lookup, in world units
-// The reads of the soft edge reach Softness texels (plus the linear filter) away from the point,
-// so the move is the Softness plus the Bias margin, both in shadow map texels. One texel covers the
-// box side divided by the map size.
+// (Bias + Softness) texels, where one texel is the box side divided by the map size
 static float shadowNormalOffset(const Model& model, const Settings& settings, int mapSize) {
   glm::vec3 center;
   float radius;
@@ -282,6 +275,7 @@ void drawShadowMap(GLuint depthProgram, const ShadowMap& shadowMap, const Model&
   // either way, and an open one (a leaf, a hair card) still blocks the light from behind
   glDisable(GL_CULL_FACE);
 
+  // One draw per part, with its alpha cutoff and base color texture for cut-out shapes
   for (const ModelPart& part : model.parts) {
     const Material& material = part.material;
     setUniform(depthProgram, "uBaseColorUVSet", material.baseColorTexture.uvSet);
@@ -321,9 +315,8 @@ static void setViewWeights(GLuint program, int view, const float* hybridWeights)
 
 
 // Draw every mesh of the model with its own material
-// view is the kind of view of this strip. materialBlends are the per-material blend values of the
-// model, or nullptr for a model without them (the sphere, the sphere grid and the ground): then
-// every part uses the model-wide sliders.
+// view is the kind of view of this strip
+// materialBlends are the per-material blend values, or nullptr for the sphere, sphere grid and ground
 static void drawModel(GLuint program, const Model& model, const Settings& settings, int view,
                       const std::vector<MaterialBlend>* materialBlends) {
   for (const ModelPart& part : model.parts) {
@@ -346,6 +339,7 @@ static void drawModel(GLuint program, const Model& model, const Settings& settin
     }
     setUniform(program, "uFlash", flash);
 
+    // Material values of this part
     setUniform(program, "uBaseColor", glm::vec3(material.baseColorFactor));
     setUniform(program, "uBaseColorAlpha", material.baseColorFactor.a);
     setUniform(program, "uMetallic", material.metallicFactor);
@@ -366,6 +360,7 @@ static void drawModel(GLuint program, const Model& model, const Settings& settin
     setUniform(program, "uHasNormalMap", material.normalTexture.id != 0 ? 1 : 0);
     setUniform(program, "uNormalScale", material.normalScale);
 
+    // Bind the material's textures, each on its own unit
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, material.baseColorTexture.id);
     glActiveTexture(GL_TEXTURE1);
@@ -377,7 +372,7 @@ static void drawModel(GLuint program, const Model& model, const Settings& settin
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, material.normalTexture.id);
 
-    // Cut-out materials leave out pixels below their alpha cutoff (see hybrid_main.glsl).
+    // Cut-out: pixels are left out at the alpha cutoff, hard or smooth (see hybrid_main.glsl)
     // Blend materials are drawn opaque for now, like Opaque ones.
     bool cutout = (material.alphaMode == ALPHA_MASK);
     bool smoothEdges = cutout && settings.smoothCutoutEdges;
@@ -393,10 +388,8 @@ static void drawModel(GLuint program, const Model& model, const Settings& settin
       glEnable(GL_SAMPLE_ALPHA_TO_ONE);
     }
 
-    // As in glTF, a single-sided surface is not drawn from behind (back-face culling),
-    // while a double-sided one is drawn from both sides.
+    // As in glTF, single-sided surfaces are culled from behind; double-sided ones are drawn both ways
     // Front faces are the ones whose corners go counterclockwise on screen, the OpenGL default
-    // and the glTF rule.
     if (material.doubleSided) {
       glDisable(GL_CULL_FACE);
     } else {
@@ -422,13 +415,9 @@ static void drawModel(GLuint program, const Model& model, const Settings& settin
 const float OUTLINE_REFERENCE_HEIGHT = 1080.0f;
 
 // How far the outline shell is pushed out, in world units, for a width in pixels
-// The width is given as seen at the start view (the camera's starting distance) in a window 1080
-// pixels high. There the scene seen at the camera's target is 2 x distance x tan(half the field
-// of view) high, spread over those 1080 pixels. The shell keeps this distance in the world, so
-// the line grows when zooming in, thins when zooming out and keeps the same share of the picture
-// at any window size. Every model is fitted to the same size, so it fits every model the same way.
-// A view narrower than it is tall widens its vertical field of view (cameraProjection), so there
-// the model and the line both cover fewer pixels; the line keeps its share of the model.
+// Pixels as seen at the start view in a window 1080 pixels high, where the visible height
+// at the camera's target is 2 x distance x tan(field of view / 2)
+// The distance stays fixed in the world, so the line grows when zooming in
 static float outlineWorldWidth(float pixels) {
   Camera startView;
   float visibleHeight = 2.0f * startView.distance * glm::tan(glm::radians(CAMERA_FOV) / 2.0f);
@@ -437,16 +426,12 @@ static float outlineWorldWidth(float pixels) {
 
 
 // Draw the outline around the model in one strip (inverted hull)
-// The model is drawn again, a little bigger, with only its back faces: they stick out past the
-// model's edge as a band of flat color, and the model's front hides them everywhere else. Parts
-// in front of other parts get a line too, where the back faces show past them.
-// view is the kind of view of this strip, never PBR. NPR draws the full line. Hybrid uses the
-// Outline blend weight (the material's own one with Own blend): it scales the width, or with
-// Natural blend on for Outline it keeps the full width and fades the line.
-// A material with Own outline ticked gets its own color and a factor times the common width.
+// The model is drawn again a little bigger, back faces only: they show past its edge as a flat band
+// Never in PBR; Hybrid scales the width by the Outline blend, or fades it with Natural blend
 static void drawOutline(GLuint outlineProgram, const Model& model, const Camera& camera,
                         const glm::mat4& projection, const Settings& settings, int view,
                         const std::vector<MaterialBlend>* materialBlends, int sampleCount) {
+  // Matrices and texture unit of the outline program
   glUseProgram(outlineProgram);
   setUniform(outlineProgram, "uModel", fitModelMatrix(model));
   setUniform(outlineProgram, "uView", cameraView(camera));
@@ -502,8 +487,7 @@ static void drawOutline(GLuint outlineProgram, const Model& model, const Camera&
     setUniform(outlineProgram, "uOutlineWidth", outlineWorldWidth(width));
     setUniform(outlineProgram, "uOutlineFade", fade);
 
-    // Cut-out parts leave out the pixels below the same alpha cutoff as in the lighting pass,
-    // without its edge smoothing
+    // Cut-out parts leave out the pixels below the alpha cutoff, always with the hard edge
     setUniform(outlineProgram, "uUvScale", material.uvScale);
     setUniform(outlineProgram, "uBaseColorUVSet", material.baseColorTexture.uvSet);
     setUniform(outlineProgram, "uBaseColorAlpha", material.baseColorFactor.a);
@@ -547,6 +531,7 @@ static void drawAxisIndicator(GLuint lineProgram, const LineMesh& axes, const Ca
   glViewport(stripLeft, 0, size, size);
 
   // The view matrix without its move part keeps only the turn of the camera
+  // projection is an orthographic box from minus 1 to 1 on every axis
   glm::mat4 rotation = glm::mat4(glm::mat3(cameraView(camera)));
   glm::mat4 projection = glm::ortho(-1.0f, 1.0f, -1.0f, 1.0f, -1.0f, 1.0f);
   setUniform(lineProgram, "uMVP", projection * rotation);
@@ -571,6 +556,7 @@ static void drawAxisIndicator(GLuint lineProgram, const LineMesh& axes, const Ca
     axis[i] = AXIS_LETTER_DISTANCE;
     glm::vec4 tip = projection * rotation * axis;
 
+    // Tip in the indicator square, then in framebuffer pixels, then in window units
     float pixelX = stripLeft + (tip.x * 0.5f + 0.5f) * size;
     float pixelY = (tip.y * 0.5f + 0.5f) * size;
     float windowX = pixelX / framebufferScale;
@@ -594,9 +580,7 @@ const float LABEL_MARGIN = 8.0f;
 
 
 // Draw the name of a strip's view centered at its top, white text on a see-through dark box
-// The box keeps the name readable over a bright sky as well as a dark one. Like the axis letters
-// it is panel drawing, placed in window units from the top left, while the strip edges count
-// framebuffer pixels.
+// Like the axis letters it is panel drawing, placed in window units from the top left
 static void drawStripLabel(int view, int stripLeft, int stripWidth, int sceneHeight) {
   ImVec2 framebufferScale = ImGui::GetIO().DisplayFramebufferScale;
   float padding = LABEL_PADDING * getUiScale();
@@ -616,6 +600,7 @@ static void drawStripLabel(int view, int stripLeft, int stripWidth, int sceneHei
     return;
   }
 
+  // Box and text, centered in the strip
   float boxLeft = stripLeftWindow + (stripWidthWindow - boxWidth) * 0.5f;
   ImVec2 boxMin(boxLeft, margin);
   ImVec2 boxMax(boxLeft + boxWidth, margin + boxHeight);
@@ -656,6 +641,7 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, GLuint out
     materialBlends = &found->second;
   }
 
+  // Uniforms of the lighting program, the same for every strip
   glUseProgram(program);
   setSharedUniforms(program, model, camera, settings);
   setUniform(program, "uLightMatrix", lightMatrix(model, settings));
@@ -668,6 +654,7 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, GLuint out
   // so the values they show are not mixed up with the sky.
   bool drawSky = settings.backgroundChoice != BACKGROUND_PLAIN && settings.debugView == DEBUG_LIT;
   float skyLevel = (settings.backgroundChoice == BACKGROUND_BLURRED_SKY) ? BLURRED_SKY_LEVEL : 0.0f;
+  // Uniforms of the sky program
   glUseProgram(skyProgram);
   setUniform(skyProgram, "uView", cameraView(camera));
   setUniform(skyProgram, "uSkyLod", skyLevel);
@@ -710,6 +697,7 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, GLuint out
     glUseProgram(program);
     setUniform(program, "uProjection", projection);
 
+    // The model, fitted onto the grid
     setUniform(program, "uModel", fitModelMatrix(model));
     setUniform(program, "uRimOn", settings.rimOn ? 1 : 0);
     drawModel(program, model, settings, views[i], materialBlends);
@@ -724,9 +712,8 @@ void drawScene(GLuint program, GLuint skyProgram, GLuint lineProgram, GLuint out
     }
 
     // The outline goes after the model and the ground, so they hide the shell where it is not
-    // needed, and before the sky, so the sky is not drawn where the line is.
-    // The PBR view never has it, and like the sky it is left out of the debug views.
-    // It is drawn only into the lighting pass, never into the shadow map, so it casts no shadow.
+    // needed, and before the sky, so the sky is not drawn where the line is
+    // The PBR view and the debug views have none, and it casts no shadow
     if (settings.outlineOn && views[i] != VIEW_REALISTIC && settings.debugView == DEBUG_LIT) {
       drawOutline(outlineProgram, model, camera, projection, settings, views[i], materialBlends,
                   sampleCount);
@@ -781,8 +768,7 @@ static float viewToneAmount(int view, const Settings& settings) {
   } else if (view == VIEW_TOON) {
     return toonAmount;
   }
-  // The shader mixes the two results by this amount, so mixing the amounts
-  // gives the same picture as mixing the PBR and NPR pictures.
+  // Hybrid: the PBR amount and the NPR amount, mixed by the tone mapping blend slider
   float realisticAmount = 1.0f;
   float w = settings.toneMappingWeight;
   return (1.0f - w) * realisticAmount + w * toonAmount;
@@ -792,14 +778,15 @@ static float viewToneAmount(int view, const Settings& settings) {
 // Draw the full-screen triangle with the tone mapping shader
 void drawToneMap(GLuint toneMapProgram, GLuint hdrImage, int sampleCount, GLuint emptyVertexArray,
                  const Settings& settings, int sceneWidth, int width, int height) {
-  // The viewport stays the whole window so each pixel reads its own place in the HDR picture.
-  // The scissor test then lets each strip be drawn with its own amount.
+  // The viewport stays the whole window so each pixel reads its own place in the HDR picture
+  // The scissor test then lets each strip be drawn with its own amount
   glViewport(0, 0, width, height);
   glEnable(GL_SCISSOR_TEST);
 
   // The triangle covers everything, so there is nothing for the depth test to do
   glDisable(GL_DEPTH_TEST);
 
+  // Bind the HDR picture and set the uniforms of the tone mapping program
   glUseProgram(toneMapProgram);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, hdrImage);
@@ -809,9 +796,8 @@ void drawToneMap(GLuint toneMapProgram, GLuint hdrImage, int sampleCount, GLuint
   setUniform(toneMapProgram, "uExposure", settings.exposure);
   setUniform(toneMapProgram, "uToneCurve", settings.toneCurve);
 
-  // Base color and emissive are colors, so they get the sRGB step.
-  // Metallic, roughness, normal, occlusion and shadow are data, so they are shown as stored.
-  // The lit picture and the light terms are colors that can go above 1.
+  // Base color and emissive are colors, so they get the sRGB step
+  // Metallic, roughness, normal, occlusion and shadow are data, shown as stored
   int sceneToSrgb = 1;
   if (settings.debugView > DEBUG_EMISSIVE && settings.debugView <= DEBUG_SHADOW) {
     sceneToSrgb = 0;

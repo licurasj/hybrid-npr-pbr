@@ -1,9 +1,7 @@
 // BRDF lookup table: the part of the GGX reflection that does not depend on the environment
 // The program puts the version line and sampling.glsl in front of this file.
-// Across the table N.V goes from 0 to 1, upward roughness goes from 0 to 1. Each pixel stores
-// two numbers A and B: a surface with base reflectance F0 reflects F0 A + B of a uniform
-// environment (Karis 2013). The visibility term is the height-correlated Smith form, the same as
-// our direct specular and the Khronos glTF Sample Renderer.
+// Across is N.V, upward roughness, both 0 to 1. A pixel stores A and B:
+// a surface with base reflectance F0 reflects F0 A + B of a uniform environment
 
 
 out vec4 fragColor;
@@ -12,7 +10,7 @@ uniform float uTableSize;  // width and height of the table in pixels
 uniform int uSampleCount;
 
 
-// Height-correlated Smith visibility, G / (4 N.L N.V) (Heitz 2014)
+// Smith visibility (height-correlated): Vis = G / (4 N.L N.V)
 // The same formula as in pbr_terms.glsl, without the N.L factor that one has on top.
 float visibilitySmith(float NdotL, float NdotV, float a) {
   float a2 = a * a;
@@ -34,6 +32,7 @@ void main() {
   float B = 0.0;
   for (int i = 0; i < uSampleCount; i++) {
     vec3 H = sampleGGX(hammersley(i, uSampleCount), a);
+    // L = V mirrored on H
     vec3 L = 2.0 * dot(V, H) * H - V;
     float NdotL = L.z;
     float NdotH = H.z;

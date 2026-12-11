@@ -6,23 +6,20 @@
 #include "texture.h"
 
 // How the alpha (transparency) value of a material is used, as in glTF
-// Opaque ignores it, Mask cuts away pixels below the cutoff and Blend mixes with what is behind.
+// Opaque ignores it, Mask cuts away pixels below the cutoff and Blend mixes with what is behind
 enum AlphaMode { ALPHA_OPAQUE, ALPHA_MASK, ALPHA_BLEND };
 
 // One texture of a material and how to read it
-// The image is uploaded with these settings already, so they are kept here only to look at.
-// uvSet says which set of texture coordinates of the mesh it uses: 0 or 1.
+// The image is uploaded with these settings already, they are kept here only to look at
+// uvSet is the set of texture coordinates of the mesh it uses: 0 or 1
 struct MaterialTexture {
   GLuint id = 0;
   int uvSet = 0;
   TextureSettings settings;
 };
 
-// Everything one material of a model file says about its surface
-// These are the glTF material inputs. The renderer uses all of them: base color, metallic,
-// roughness, normal map, occlusion, emissive and the alpha and double-sided settings (Blend is
-// drawn like Opaque for now).
-// Each texture is multiplied by its factor in the shader.
+// The parts of one glTF material that the viewer uses (Blend is drawn like Opaque for now)
+// Color, metallic-roughness and emissive textures are multiplied by their factors in the shader
 struct Material {
   // Base color and its texture (RGBA)
   glm::vec4 baseColorFactor = glm::vec4(1.0f);
@@ -34,7 +31,7 @@ struct Material {
   MaterialTexture metallicRoughnessTexture;
 
   // Normal map, id 0 when the material has none (a white texture would bend the normals)
-  // The scale multiplies the sideways part of each normal read from it (glTF normalTexture.scale).
+  // The scale multiplies the sideways part of each normal read from it
   MaterialTexture normalTexture;
   float normalScale = 1.0f;
 
@@ -47,7 +44,7 @@ struct Material {
   MaterialTexture emissiveTexture;
 
   // How many times the textures repeat along U and V, 1 for model files
-  // Only the sphere's texture sets use other values, so their tiles are not stretched huge.
+  // Only the sphere's texture sets use other values, so their tiles are not stretched huge
   glm::vec2 uvScale = glm::vec2(1.0f);
 
   AlphaMode alphaMode = ALPHA_OPAQUE;

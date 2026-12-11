@@ -1,9 +1,7 @@
 // Prefiltered map: the environment blurred the way a GGX surface of one roughness blurs it
 // The program puts the version line and sampling.glsl in front of this file.
-// Each mip level of the map is drawn with its own roughness. Like the Khronos glTF Sample
-// Renderer and Karis (2013) the camera is taken to look straight along the normal (N = V = R),
-// which lets one map serve every viewing angle at the cost of losing the stretched reflections
-// seen at grazing angles.
+// Each mip level has its own roughness. The camera is taken to look along the normal
+// (N = V = R), so one map serves every viewing angle
 
 
 out vec4 fragColor;
@@ -28,8 +26,9 @@ void main() {
   vec3 sum = vec3(0.0);
   float weight = 0.0;
   for (int i = 0; i < uSampleCount; i++) {
-    // A half vector picked by the GGX distribution, and the light direction it mirrors V into
+    // A half vector picked by the GGX distribution
     vec3 H = aroundNormal(sampleGGX(hammersley(i, uSampleCount), a), N);
+    // L = V mirrored on H
     vec3 L = 2.0 * dot(V, H) * H - V;
     float NdotL = dot(N, L);
     if (NdotL > 0.0) {
@@ -38,7 +37,7 @@ void main() {
       float pdf = max(distributionGGX(NdotH, a) / 4.0, 1e-6);
       float level = sourceLevel(pdf, uSampleCount, uSourceSize);
 
-      // Weighting by N.L as Karis (2013) does gives a better match at higher roughness
+      // Weighting by N.L gives a better match at higher roughness
       sum += textureLod(uSource, L, level).rgb * NdotL;
       weight += NdotL;
     }
